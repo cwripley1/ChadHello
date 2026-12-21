@@ -42,10 +42,17 @@ android {
         release {
             // Null without a keystore, which leaves the APK unsigned.
             signingConfig = signingConfigs.findByName("release")
+            // Shrinking crashed 1.0.3 at launch (IllegalAccessError in a Kotlin class), so it stays off.
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                enable = false
             }
+        }
+        // The release build under its own app ID, for checking on the phone before a push.
+        create("staging") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".staging"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
         }
     }
     compileOptions {

@@ -30,5 +30,6 @@ if ($LASTEXITCODE -eq 0) {
 Every push to `main` runs `.github/workflows/release.yml`: unit tests, a signed release build, then a GitHub Release with the APK. The phone gets it through Obtainium. The version code is the workflow run number.
 
 - Push to `main` only when Chad asks, because it ships to the phone.
+- Before every push, check the release build on the phone: run `.\gradlew.bat installStaging`, launch `io.github.cwripley1.chadhello.staging/com.example.myapplication.MainActivity`, confirm `adb shell pidof io.github.cwripley1.chadhello.staging` prints a process ID, then uninstall it. Compiling is not enough: 1.0.3 built fine but crashed at launch because of code shrinking.
 - Signing uses the repository secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`; the key alias is `chadhello`. Never commit the key.
 - Don't change the signing key or `applicationId`: either one breaks updates to the installed app. Don't rename the workflow file, since that restarts run numbers and Android rejects lower version codes.
