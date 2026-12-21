@@ -14,7 +14,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.myapplication"
+        applicationId = "io.github.cwripley1.chadhello"
         minSdk = 24
         targetSdk = 37
         versionCode = ciVersionCode ?: 1

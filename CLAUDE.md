@@ -1,6 +1,6 @@
 # ChadHello
 
-Kotlin and Jetpack Compose Android app. The package is `com.example.myapplication`, and the UI starts in `app/src/main/java/com/example/myapplication/MainActivity.kt`.
+Kotlin and Jetpack Compose Android app. The app ID is `io.github.cwripley1.chadhello`, the code package is `com.example.myapplication`, and the UI starts in `app/src/main/java/com/example/myapplication/MainActivity.kt`.
 
 ## After each change
 
@@ -10,14 +10,14 @@ Build, install and launch the app on Chad's Pixel 7, which is paired over wirele
 $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 .\gradlew.bat installDebug
 if ($LASTEXITCODE -eq 0) {
-    & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell am start -n com.example.myapplication.debug/com.example.myapplication.MainActivity
+    & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell am start -n io.github.cwripley1.chadhello.debug/com.example.myapplication.MainActivity
 }
 ```
 
 - `adb` is in `%LOCALAPPDATA%\Android\Sdk\platform-tools`.
 - If the install finds no device, check `adb devices`; the phone should be listed as `device`.
 - If the phone is locked, the app launches behind the lock screen.
-- Debug builds are a separate app, "ChadHello Dev" (`com.example.myapplication.debug`), so they sit beside the released "ChadHello".
+- Debug builds are a separate app, "ChadHello Dev" (`io.github.cwripley1.chadhello.debug`), so they sit beside the released "ChadHello".
 
 ## Releases
 
