@@ -1,0 +1,28 @@
+# ChadHello
+
+Kotlin and Jetpack Compose Android app. The package is `com.example.myapplication`, and the UI starts in `app/src/main/java/com/example/myapplication/MainActivity.kt`.
+
+## After each change
+
+Build, install and launch the app on Chad's Pixel 7, which is paired over wireless debugging. Run from the project root in PowerShell:
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
+.\gradlew.bat installDebug
+if ($LASTEXITCODE -eq 0) {
+    & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell am start -n com.example.myapplication.debug/com.example.myapplication.MainActivity
+}
+```
+
+- `adb` is in `%LOCALAPPDATA%\Android\Sdk\platform-tools`.
+- If the install finds no device, check `adb devices`; the phone should be listed as `device`.
+- If the phone is locked, the app launches behind the lock screen.
+- Debug builds are a separate app, "ChadHello Dev" (`com.example.myapplication.debug`), so they sit beside the released "ChadHello".
+
+## Releases
+
+Every push to `main` runs `.github/workflows/release.yml`: unit tests, a signed release build, then a GitHub Release with the APK. The phone gets it through Obtainium. The version code is the workflow run number.
+
+- Push to `main` only when Chad asks, because it ships to the phone.
+- Signing uses the repository secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`; the key alias is `chadhello`. Never commit the key.
+- Don't change the signing key or `applicationId`: either one breaks updates to the installed app. Don't rename the workflow file, since that restarts run numbers and Android rejects lower version codes.
