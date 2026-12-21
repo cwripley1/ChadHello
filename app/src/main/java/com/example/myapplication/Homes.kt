@@ -1,0 +1,79 @@
+package com.example.myapplication
+
+import org.json.JSONObject
+import java.io.IOException
+import kotlin.math.cos
+import kotlin.math.hypot
+
+data class GeoPoint(val lat: Double, val lon: Double)
+
+data class Home(
+    val street: String,
+    val city: String,
+    val zip: String,
+    val apn: String,
+    /** Distance to the edge of the lot; 0 when standing on it. */
+    val distanceMeters: Double
+) {
+    val zillowUrl: String
+        get() = "https://www.zillow.com/homes/" + "$street, $city, AZ $zip".replace(' ', '-') + "_rb/"
+
+    val countyUrl: String
+        get() = "https://maps.mcassessor.maricopa.gov/?esearch=${apn.filter(Char::isLetterOrDigit)}&slayer=0&exprnum=0"
+}
+
+const val METERS_PER_DEGREE = 111_320.0
+
+/** Parses an ArcGIS parcel query response into homes, nearest first. */
+fun parseHomes(json: String, from: GeoPoint): List<Home> {
+    val root = JSONObject(json)
+    root.optJSONObject("error")?.let { throw IOException("Parcel map error: ${it.optString("message")}") }
+    val features = root.getJSONArray("features")
+    return (0 until features.length()).mapNotNull { i ->
+        val feature = features.getJSONObject(i)
+        val attributes = feature.getJSONObject("attributes")
+        // Formatted like "2535 E TAXIDEA WAY   PHOENIX  85048"
+        val parts = attributes.optString("ADDRESS").trim().split(Regex("\\s{2,}"))
+        val rings = feature.optJSONObject("geometry")?.optJSONArray("rings")
+        if (parts.size != 3 || rings == null) return@mapNotNull null
+        val lot = (0 until rings.length()).map { r ->
+            val ring = rings.getJSONArray(r)
+            (0 until ring.length()).map { p ->
+                val point = ring.getJSONArray(p)
+                GeoPoint(lat = point.getDouble(1), lon = point.getDouble(0))
+            }
+        }
+        Home(
+            street = parts[0].toTitleCase(),
+            city = parts[1].toTitleCase(),
+            zip = parts[2],
+            apn = attributes.optString("APN"),
+            distanceMeters = distanceToLotMeters(from, lot)
+        )
+    }.sortedBy { it.distanceMeters }
+}
+
+/** Distance from a point to a lot outline, or 0 if the point is inside it. */
+fun distanceToLotMeters(from: GeoPoint, rings: List<List<GeoPoint>>): Double {
+    // Flat x/y meters centered on the point: accurate enough within a few hundred meters.
+    val lonScale = METERS_PER_DEGREE * cos(Math.toRadians(from.lat))
+    var inside = false
+    var nearest = Double.MAX_VALUE
+    for (ring in rings) {
+        for ((a, b) in ring.zipWithNext()) {
+            val ax = (a.lon - from.lon) * lonScale
+            val ay = (a.lat - from.lat) * METERS_PER_DEGREE
+            val bx = (b.lon - from.lon) * lonScale
+            val by = (b.lat - from.lat) * METERS_PER_DEGREE
+            if ((ay > 0) != (by > 0) && ax + (bx - ax) * -ay / (by - ay) > 0) inside = !inside
+            val lengthSquared = (bx - ax) * (bx - ax) + (by - ay) * (by - ay)
+            val t = if (lengthSquared == 0.0) 0.0
+            else (-(ax * (bx - ax) + ay * (by - ay)) / lengthSquared).coerceIn(0.0, 1.0)
+            nearest = minOf(nearest, hypot(ax + t * (bx - ax), ay + t * (by - ay)))
+        }
+    }
+    return if (inside) 0.0 else nearest
+}
+
+private fun String.toTitleCase() =
+    lowercase().split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }

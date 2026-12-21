@@ -19,6 +19,12 @@ if ($LASTEXITCODE -eq 0) {
 - If the phone is locked, the app launches behind the lock screen.
 - Debug builds are a separate app, "ChadHello Dev" (`io.github.cwripley1.chadhello.debug`), so they sit beside the released "ChadHello".
 
+## Nearest home
+
+`NearestHomeScreen.kt` shows two address sources side by side: the City of Phoenix parcel map (single-family lots, free, no key) and Android's Geocoder. `AddressLookup.kt` holds the lookups and `Homes.kt` the parsing and distance math.
+
+- `AddressLookupTest` (on-phone) calls the live services with an arbitrary point. Never put Chad's real location or home search data in this public repo.
+
 ## Releases
 
 Every push to `main` runs `.github/workflows/release.yml`: unit tests, a signed release build, then a GitHub Release with the APK. The phone gets it through Obtainium. The version code is the workflow run number.
