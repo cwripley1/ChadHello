@@ -25,6 +25,9 @@ fun parseSchoolLocations(csv: String): List<SchoolLocation> =
         )
     }
 
+/** The area school_locations.csv covers, matching tools/build_school_locations.py. */
+fun isInSchoolListArea(point: GeoPoint): Boolean = point.lat in 33.2..34.0 && point.lon in -112.5..-111.8
+
 /** Goes by grades taught, not names: a K-8 school counts as both elementary and middle. */
 fun nearestSchools(from: GeoPoint, schools: List<SchoolLocation>): NearestSchools {
     fun nearest(teaches: (IntRange) -> Boolean) = schools.filter { teaches(it.grades) }

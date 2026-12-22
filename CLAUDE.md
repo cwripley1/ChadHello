@@ -48,7 +48,7 @@ When the phone isn't reachable, use the emulator on this PC. Start it in the bac
 
 ## School zones
 
-Tapping a home card expands it to show its 2027-28 Kyrene elementary and middle schools and its Tempe Union high school, looked up offline from the middle of the lot by `SchoolZones.kt`.
+Tapping a card in either tab expands it to show its 2027-28 Kyrene elementary and middle schools and its Tempe Union high school, looked up offline by `SchoolZones.kt` from the middle of the lot, or from the Geocoder's own point in the Android address tab.
 
 - `app/src/main/assets/school_zones.txt` is generated from Kyrene's maps by `tools/build_school_zones.py`; don't edit it by hand or commit the map images.
 - `school_ratings.csv` beside it holds GreatSchools scores, copied by hand from the home-search skill. Scores of 8 and up show green, 6 and 7 orange, and below 6 red. When updating them, also change the date shown in `NearestHomeScreen.kt`.
@@ -56,7 +56,7 @@ Tapping a home card expands it to show its 2027-28 Kyrene elementary and middle 
 - The high school line in `SchoolZones.kt` follows Chandler Blvd and Mountain Pkwy, with a warning within about 500 ft. North of Ray Rd the district map is vague, so homes within half a mile of the diagonal get a "confirm" note.
 - `school_zone_points.csv` in the test resources holds the expected elementary and middle schools at arbitrary points, from the home-search skill's own lookup. Regenerate both when the boundary year changes.
 
-Where the zones don't cover a home, `NearbySchools.kt` shows the nearest public district school at each level instead, labeled as not necessarily assigned, with a link to look up its GreatSchools score.
+Where the zones don't cover a home, `NearbySchools.kt` shows the nearest public district school at each level instead, labeled as not necessarily assigned, with a link to look up its GreatSchools score. `SchoolFinder.kt` picks between the two. Outside the Phoenix area it shows no schools, because the Android address tab works anywhere.
 
 - `school_locations.csv` is generated from NCES data by `tools/build_school_locations.py`; don't edit it by hand. When updating it, also change the year shown in `NearestHomeScreen.kt`.
 - Don't copy GreatSchools scores into it. Their API leaves out the 1-10 scores and its terms don't allow storing the data.
