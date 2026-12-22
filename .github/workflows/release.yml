@@ -1,9 +1,11 @@
 name: Release
 
-# Every push to main is tested, built, signed and published as a GitHub Release.
+# Every push to main is tested, built, signed and published as a GitHub Release,
+# unless it only changes Markdown files.
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 concurrency:

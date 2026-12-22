@@ -2,6 +2,16 @@
 
 Kotlin and Jetpack Compose Android app. The app ID is `io.github.cwripley1.chadhello`, the code package is `com.example.myapplication`, and the UI starts in `app/src/main/java/com/example/myapplication/MainActivity.kt`.
 
+## Cloud sessions
+
+In a cloud session (Linux, no Android SDK, no access to the phone), skip the build, install and launch steps in this file. Instead:
+
+- Make the change on the session's own branch and add or update unit tests where they help. Never push to `main`.
+- Push the branch so Chad can open a pull request. `.github/workflows/check.yml` then tests and builds it; if it fails, fix the branch.
+- Leave merging to Chad, because a merge publishes to the phone. Say in the pull request that the app was not opened on a device, and point out anything that could crash at launch.
+
+The sections below are for sessions on Chad's Windows PC.
+
 ## After each change
 
 Build, install and launch the app on Chad's Pixel 7, which is paired over wireless debugging. Run from the project root in PowerShell:
@@ -27,7 +37,7 @@ if ($LASTEXITCODE -eq 0) {
 
 ## Releases
 
-Every push to `main` runs `.github/workflows/release.yml`: unit tests, a signed release build, then a GitHub Release with the APK. The phone gets it through Obtainium. The version code is the workflow run number.
+Every push to `main`, except one that only changes Markdown files, runs `.github/workflows/release.yml`: unit tests, a signed release build, then a GitHub Release with the APK. The phone gets it through Obtainium. The version code is the workflow run number.
 
 - Push to `main` only when Chad asks, because it ships to the phone.
 - Before every push, check the release build on the phone: run `.\gradlew.bat installStaging`, launch `io.github.cwripley1.chadhello.staging/com.example.myapplication.MainActivity`, confirm `adb shell pidof io.github.cwripley1.chadhello.staging` prints a process ID, then uninstall it. Compiling is not enough: 1.0.3 built fine but crashed at launch because of code shrinking.
