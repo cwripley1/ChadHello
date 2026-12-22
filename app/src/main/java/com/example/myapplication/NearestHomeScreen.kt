@@ -257,7 +257,7 @@ private fun SchoolList(schools: List<HomeSchool>) {
     }
     val uriHandler = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        schools.forEach { (level, assigned, rating, nearest) ->
+        schools.forEach { (level, assigned, rating, nearest, stats) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(level, style = MaterialTheme.typography.labelMedium)
@@ -267,6 +267,10 @@ private fun SchoolList(schools: List<HomeSchool>) {
                     note?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
+                    if (assigned != null || nearest != null) {
+                        Text(mathText(stats), style = MaterialTheme.typography.bodySmall)
+                        Text(lunchText(stats), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
                 if (assigned != null) ScoreBadge(rating)
                 else nearest?.let {
@@ -274,6 +278,11 @@ private fun SchoolList(schools: List<HomeSchool>) {
                 }
             }
         }
+        Text(
+            "Math: students passing state tests; the state average is $STATE_PASSING_MATH%. Lunch: students who qualify " +
+                "for free or reduced-price meals; \"est.\" is a state estimate. Arizona Department of Education, 2024-25.",
+            style = MaterialTheme.typography.bodySmall
+        )
         if (schools.any { it.assigned != null }) {
             Text(
                 "2027-28 zones from Kyrene and Tempe Union maps; confirm with the district. " +

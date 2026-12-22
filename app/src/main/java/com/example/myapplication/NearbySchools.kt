@@ -2,8 +2,14 @@ package com.example.myapplication
 
 import java.net.URLEncoder
 
+/** State numbers for 2024-25, in percent. Null means not reported, often to protect privacy at small schools. */
+data class SchoolStats(val passingMath: Int?, val reducedLunch: Int?, val lunchIsEstimate: Boolean)
+
+/** State average for all grades and schools, from the top of assets/school_locations.csv. */
+const val STATE_PASSING_MATH = 33
+
 /** A public school from assets/school_locations.csv. Grade -1 is preschool and 0 is kindergarten. */
-data class SchoolLocation(val name: String, val grades: IntRange, val point: GeoPoint) {
+data class SchoolLocation(val name: String, val grades: IntRange, val point: GeoPoint, val stats: SchoolStats) {
     val greatSchoolsUrl: String
         get() = "https://www.greatschools.org/search/search.page?q=" + URLEncoder.encode(name, "UTF-8") + "&state=AZ"
 }
@@ -17,11 +23,13 @@ fun parseSchoolLocations(csv: String): List<SchoolLocation> =
     csv.lines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.map { line ->
         // Read from the end, in case a name has a comma.
         val fields = line.split(',')
-        val (low, high, lat, lon) = fields.takeLast(4)
+        val (low, high, lat, lon) = fields.takeLast(7)
+        val (math, lunch, estimated) = fields.takeLast(3)
         SchoolLocation(
-            name = fields.dropLast(4).joinToString(","),
+            name = fields.dropLast(7).joinToString(","),
             grades = low.toInt()..high.toInt(),
-            point = GeoPoint(lat.toDouble(), lon.toDouble())
+            point = GeoPoint(lat.toDouble(), lon.toDouble()),
+            stats = SchoolStats(math.toIntOrNull(), lunch.toIntOrNull(), lunchIsEstimate = estimated == "1")
         )
     }
 
@@ -39,4 +47,12 @@ fun nearestSchools(from: GeoPoint, schools: List<SchoolLocation>): NearestSchool
         middle = nearest { 7 in it && it.last <= 9 },
         high = nearest { 10 in it }
     )
+}
+
+fun mathText(stats: SchoolStats?): String = "Math: " + (stats?.passingMath?.let { "$it% passing" } ?: "not reported")
+
+fun lunchText(stats: SchoolStats?): String {
+    val percent = stats?.reducedLunch ?: return "Free/reduced lunch: not reported"
+    // The state reports nothing higher than "98% or more".
+    return "Free/reduced lunch: $percent%" + (if (percent >= 98) " or more" else "") + if (stats.lunchIsEstimate) " (est.)" else ""
 }

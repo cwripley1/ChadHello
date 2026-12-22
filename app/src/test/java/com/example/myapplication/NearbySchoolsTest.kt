@@ -48,11 +48,31 @@ class NearbySchoolsTest {
 
     @Test
     fun readsNamesWithCommasAndEncodesLinks() {
-        val school = parseSchoolLocations("# note\nArts, Music & More,-1,8,33.5,-112.0\n").single()
+        val school = parseSchoolLocations("# note\nArts, Music & More,-1,8,33.5,-112.0,,98,1\n").single()
         assertEquals("Arts, Music & More", school.name)
+        assertEquals(SchoolStats(null, 98, true), school.stats)
         assertEquals(
             "https://www.greatschools.org/search/search.page?q=Arts%2C+Music+%26+More&state=AZ",
             school.greatSchoolsUrl
         )
+    }
+
+    @Test
+    fun statsArePlausibleAndMostlyPresent() {
+        val stats = schools.map { it.stats }
+        assertTrue(stats.count { it.passingMath != null } > 500)
+        assertTrue(stats.count { it.reducedLunch != null } > 500)
+        assertTrue(stats.all { (it.passingMath ?: 50) in 1..100 && (it.reducedLunch ?: 50) in 1..98 })
+        val header = File("src/main/assets/school_locations.csv").readLines().first { "State average" in it }
+        assertEquals("# State average passing math: $STATE_PASSING_MATH%", header)
+    }
+
+    @Test
+    fun describesStats() {
+        assertEquals("Math: 70% passing", mathText(SchoolStats(70, 18, false)))
+        assertEquals("Free/reduced lunch: 18%", lunchText(SchoolStats(70, 18, false)))
+        assertEquals("Free/reduced lunch: 98% or more (est.)", lunchText(SchoolStats(70, 98, true)))
+        assertEquals("Math: not reported", mathText(null))
+        assertEquals("Free/reduced lunch: not reported", lunchText(null))
     }
 }

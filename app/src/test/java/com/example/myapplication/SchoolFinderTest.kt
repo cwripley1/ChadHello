@@ -35,4 +35,21 @@ class SchoolFinderTest {
 
     @Test
     fun showsNoSchoolsFarFromPhoenix() = assertTrue(finder.schoolsFor(GeoPoint(32.78, -96.80)).isEmpty()) // Dallas
+
+    @Test
+    fun everyZonedSchoolHasStats() {
+        val byName = parseSchoolLocations(asset("school_locations.csv")).groupBy { matchingName(it.name) }
+        val problems = parseRatings(asset("school_ratings.csv")).keys.filter {
+            val matches = byName[matchingName(it)].orEmpty()
+            matches.size != 1 || matches[0].stats.passingMath == null || matches[0].stats.reducedLunch == null
+        }
+        assertTrue("No single match with stats: $problems", problems.isEmpty())
+    }
+
+    @Test
+    fun showsStatsForTheSchoolOnTheCard() {
+        assertEquals(SchoolStats(67, 23, false), finder.schoolsFor(GeoPoint(33.300, -112.045))[0].stats)
+        val nearest = finder.schoolsFor(GeoPoint(33.448, -112.074))[0]
+        assertEquals(nearest.nearest?.school?.stats, nearest.stats)
+    }
 }
