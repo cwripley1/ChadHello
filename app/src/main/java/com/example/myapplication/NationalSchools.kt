@@ -22,7 +22,7 @@ private const val DISTRICTS_URL =
 private const val OPEN_NEIGHBORHOOD_SCHOOLS =
     "CHARTER_TEXT<>'Yes' AND SCHOOL_TYPE_TEXT='Regular School' AND VIRTUAL<>'Full Virtual' AND " +
         "SY_STATUS_TEXT NOT IN ('Closed','Inactive','Future') AND GSLO NOT IN ('M','N') AND GSHI NOT IN ('PK','KG')"
-private const val SCHOOL_FIELDS = "LEAID,SCH_NAME,LSTATE,GSLO,GSHI,LATCOD,LONCOD,AS,TR,WH,HI,BL,AM,HP"
+private const val SCHOOL_FIELDS = "LEAID,SCH_NAME,LSTATE,GSLO,GSHI,G01,G07,G10,LATCOD,LONCOD,AS,TR,WH,HI,BL,AM,HP"
 private const val METERS_PER_MILE = 1609.344
 
 /** A school district and the grades it runs. [id] matches the district ID in school records, with a few exceptions. */
@@ -57,13 +57,15 @@ fun districtSchools(from: GeoPoint, districts: List<SchoolDistrict>, schools: Li
     listOf("Elementary" to 1, "Middle" to 7, "High" to 10).map { (level, grade) ->
         // Some places have separate elementary and high school districts.
         val district = districts.firstOrNull { grade in it.grades }
-        val teaching = schools.filter { district != null && it.districtId == district.id && grade in it.grades }
+        val listed = schools.filter { district != null && it.districtId == district.id && grade in it.grades }
+        val teaching = mainSchools(listed, grade)
         // Many high schools list grade 7 or 8 for students taking classes early, but some districts really have a 7-12 school.
         val usual = if (level == "Middle") teaching.filter { it.grades.last <= 9 }.ifEmpty { teaching } else teaching
         val nearest = usual.map { NearbySchool(it, distanceMeters(from, it.point)) }.minByOrNull { it.distanceMeters }
         val reach = when {
             nearest == null -> Reach.ANY_DISTRICT
-            teaching.size == 1 -> Reach.ONLY_IN_DISTRICT
+            // A small program left out above still counts here, so this is never an overstatement.
+            listed.count { it.students[grade] != 0 } == 1 -> Reach.ONLY_IN_DISTRICT
             else -> Reach.HOME_DISTRICT
         }
         HomeSchool(level, null, null, nearest, nearest?.school?.stats, district?.name, reach)
@@ -179,7 +181,10 @@ fun parseNationalSchools(json: String): List<SchoolLocation> {
                 stats = SchoolStats(null, null, false, races(school)),
                 state = school.getString("LSTATE").trim(),
                 hasStateNumbers = false,
-                districtId = school.optString("LEAID").trim()
+                districtId = school.optString("LEAID").trim(),
+                // Negative means not reported.
+                students = mapOf(1 to "G01", 7 to "G07", 10 to "G10")
+                    .mapValues { school.optInt(it.value, -1) }.filterValues { it >= 0 }
             )
         }
     } catch (_: JSONException) {
