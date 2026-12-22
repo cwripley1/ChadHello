@@ -33,6 +33,6 @@ Your Plaid keys and bank tokens are encrypted on your phone and sent only to Pla
 - Each school shows its math passing rate and its share of students who qualify for free or reduced-price lunch, from Arizona Department of Education data for 2024-25. Students by race come from federal data for the same year.
 - You can find the homes nearest to you or paste in an address.
 - Home lookups use the City of Phoenix parcel map. The Android address tab works anywhere.
-- Assigned schools cover Ahwatukee. Elsewhere in the Phoenix area, the app shows the nearest public district schools, which may not be the assigned ones. Anywhere else in the US, it looks up the nearest ones from federal data, without math or lunch numbers. Confirm with the district.
+- Assigned schools cover Ahwatukee. Anywhere else in the US, the app looks up the home's school district from federal maps and shows the nearest schools in it, which may not be the assigned ones. If the district can't be matched, it shows the nearest in any district and says so. Math and lunch numbers cover only the Phoenix area. Confirm with the district.
 
 Finding a home sends your location to the City of Phoenix parcel map and Android's address service, only when you tap the button. Looking up an address sends it to the same two services.

@@ -93,7 +93,7 @@ fun AddressSearch(modifier: Modifier = Modifier) {
         }
         Text(
             "Works anywhere in the US. Sends the address to Android's address service, and its location to the City of " +
-                "Phoenix parcel map and, outside the Phoenix area, the federal school search.",
+                "Phoenix parcel map and, where the app has no zone map, the federal school search.",
             style = MaterialTheme.typography.bodySmall
         )
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -116,7 +116,7 @@ private suspend fun lookUp(context: Context, typed: String): FoundAddress? {
     return if (home != null) FoundAddress(
         home.street, "${home.city}, AZ ${home.zip}",
         listOf("Zillow" to home.zillowUrl, "County record" to home.countyUrl),
-        finder.schoolsFor(home.center)
+        finder.schoolsAnywhere(home.center)
     ) else FoundAddress(
         address.street, address.area,
         listOfNotNull(address.zillowUrl?.let { "Zillow" to it }),
