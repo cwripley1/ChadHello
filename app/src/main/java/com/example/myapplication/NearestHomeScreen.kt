@@ -300,7 +300,7 @@ private fun SchoolList(schools: List<HomeSchool>) {
             )
         } else {
             Text(
-                "Math and lunch numbers cover only the Phoenix area. \"See score\" lists GreatSchools' nearest schools " +
+                "Math and lunch numbers cover only Arizona. \"See score\" lists GreatSchools' nearest schools " +
                     "first, so check that the name matches.",
                 style = MaterialTheme.typography.bodySmall
             )
@@ -371,7 +371,8 @@ private suspend fun findAddresses(context: Context): Results? {
 suspend fun loadSchoolFinder(context: Context) = SchoolFinder(
     SchoolZones.parse(readAsset(context, "school_zones.txt")),
     parseRatings(readAsset(context, "school_ratings.csv")),
-    parseSchoolLocations(readAsset(context, "school_locations.csv"))
+    parseSchoolLocations(readAsset(context, "school_locations.csv")),
+    parseStateNumbers(readAsset(context, "arizona_schools.csv"))
 )
 
 private suspend fun readAsset(context: Context, name: String): String = withContext(Dispatchers.IO) {

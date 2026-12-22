@@ -22,7 +22,7 @@ private const val DISTRICTS_URL =
 private const val OPEN_NEIGHBORHOOD_SCHOOLS =
     "CHARTER_TEXT<>'Yes' AND SCHOOL_TYPE_TEXT='Regular School' AND VIRTUAL<>'Full Virtual' AND " +
         "SY_STATUS_TEXT NOT IN ('Closed','Inactive','Future') AND GSLO NOT IN ('M','N') AND GSHI NOT IN ('PK','KG')"
-private const val SCHOOL_FIELDS = "LEAID,SCH_NAME,LSTATE,GSLO,GSHI,G01,G07,G10,LATCOD,LONCOD,AS,TR,WH,HI,BL,AM,HP"
+private const val SCHOOL_FIELDS = "NCESSCH,LEAID,SCH_NAME,LSTATE,GSLO,GSHI,G01,G07,G10,LATCOD,LONCOD,AS,TR,WH,HI,BL,AM,HP"
 private const val METERS_PER_MILE = 1609.344
 
 /** A school district and the grades it runs. [id] matches the district ID in school records, with a few exceptions. */
@@ -181,6 +181,7 @@ fun parseNationalSchools(json: String): List<SchoolLocation> {
                 stats = SchoolStats(null, null, false, races(school)),
                 state = school.getString("LSTATE").trim(),
                 hasStateNumbers = false,
+                id = school.optString("NCESSCH").trim(),
                 districtId = school.optString("LEAID").trim(),
                 // Negative means not reported.
                 students = mapOf(1 to "G01", 7 to "G07", 10 to "G10")

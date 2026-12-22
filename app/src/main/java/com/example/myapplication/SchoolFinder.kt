@@ -21,7 +21,9 @@ enum class Reach { ONLY_IN_DISTRICT, HOME_DISTRICT, ANY_DISTRICT }
 class SchoolFinder(
     private val zones: SchoolZones,
     private val ratings: Map<String, Int>,
-    private val locations: List<SchoolLocation>
+    private val locations: List<SchoolLocation>,
+    /** By federal school ID. */
+    private val stateNumbers: Map<String, SchoolStats> = emptyMap()
 ) {
     private val statsByName = locations.associate { matchingName(it.name) to it.stats }
 
@@ -43,27 +45,30 @@ class SchoolFinder(
     }
 
     /**
-     * Prefers an assigned school, then one in the home's own district from [live], then [offline]'s nearest. Adds the
-     * math and lunch numbers where the app has them.
+     * Prefers an assigned school, then one in the home's own district from [live], then [offline]'s nearest. Adds math
+     * and lunch numbers to live results in Arizona.
      */
     fun combine(offline: List<HomeSchool>, live: List<HomeSchool>): List<HomeSchool> {
-        if (offline.isEmpty()) return live
-        return offline.zip(live) { ours, found ->
-            val nearest = found.nearest
+        val found = live.map(::withStateNumbers)
+        if (offline.isEmpty()) return found
+        return offline.zip(found) { ours, theirs ->
             when {
                 ours.assigned != null -> ours
-                nearest == null -> ours.copy(district = found.district)
-                else -> {
-                    val school = listed(nearest.school) ?: nearest.school
-                    found.copy(nearest = nearest.copy(school = school), stats = school.stats)
-                }
+                theirs.nearest == null -> ours.copy(district = theirs.district)
+                else -> theirs
             }
         }
     }
 
-    /** The same school in the offline list. Names repeat, so the place has to match too. */
-    private fun listed(school: SchoolLocation) = locations.firstOrNull {
-        matchingName(it.name) == matchingName(school.name) && distanceMeters(it.point, school.point) < 200
+    private fun withStateNumbers(found: HomeSchool): HomeSchool {
+        val nearest = found.nearest ?: return found
+        val school = nearest.school
+        if (school.state != "AZ") return found
+        val numbers = stateNumbers[school.id]
+        val stats = SchoolStats(
+            numbers?.passingMath, numbers?.reducedLunch, numbers?.lunchIsEstimate == true, school.stats.races
+        )
+        return found.copy(nearest = nearest.copy(school = school.copy(stats = stats, hasStateNumbers = true)), stats = stats)
     }
 }
 
