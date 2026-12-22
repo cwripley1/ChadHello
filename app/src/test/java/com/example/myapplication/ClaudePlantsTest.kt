@@ -92,6 +92,7 @@ class ClaudePlantsTest {
             listOf("The user's photos, all of the", "MINE", "Choice 1: Bauhinia purpurea.", "REF1", "Choice 2: Bauhinia variegata"),
             parts.dropLast(1).map { if (it.startsWith("The user")) "The user's photos, all of the" else it }
         )
+        assertTrue("treat it as unknown" in content.getJSONObject(content.length() - 1).getString("text"))
         val schema = request.getJSONObject("output_config").getJSONObject("format").getJSONObject("schema")
         assertEquals("[0,1,2]", schema.getJSONObject("properties").getJSONObject("choice").getJSONArray("enum").toString())
     }
