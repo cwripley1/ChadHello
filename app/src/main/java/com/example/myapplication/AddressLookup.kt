@@ -9,6 +9,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import android.os.SystemClock
+import androidx.annotation.RequiresApi
 import androidx.annotation.RequiresPermission
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationListenerCompat
@@ -140,29 +141,57 @@ suspend fun geocoderAddress(context: Context, at: GeoPoint): AndroidAddress? {
 }
 
 private suspend fun geocode(context: Context, at: GeoPoint): Address? {
-    if (!Geocoder.isPresent()) throw IOException("This phone has no address service.")
-    val geocoder = Geocoder(context)
-    val addresses: List<Address> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        withTimeoutOrNull(15_000) {
-            suspendCancellableCoroutine { continuation ->
-                geocoder.getFromLocation(at.lat, at.lon, 1, object : Geocoder.GeocodeListener {
-                    override fun onGeocode(results: MutableList<Address>) {
-                        if (continuation.isActive) continuation.resume(results)
-                    }
-
-                    override fun onError(message: String?) {
-                        if (continuation.isActive) {
-                            continuation.resumeWithException(IOException(message ?: "Address lookup failed"))
-                        }
-                    }
-                })
-            }
-        } ?: throw IOException("Address lookup timed out")
+    val geocoder = geocoder(context)
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        awaitAddress { geocoder.getFromLocation(at.lat, at.lon, 1, it) }
     } else {
         withContext(Dispatchers.IO) {
             @Suppress("DEPRECATION")
-            geocoder.getFromLocation(at.lat, at.lon, 1).orEmpty()
+            geocoder.getFromLocation(at.lat, at.lon, 1)?.firstOrNull()
         }
     }
+}
+
+/** Looks up a typed or pasted address, or null if Android can't find that house. */
+suspend fun findAddress(context: Context, typed: String): AndroidAddress? {
+    val query = addressQuery(typed)
+    val geocoder = geocoder(context)
+    val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        awaitAddress { geocoder.getFromLocationName(query, 1, it) }
+    } else {
+        withContext(Dispatchers.IO) {
+            @Suppress("DEPRECATION")
+            geocoder.getFromLocationName(query, 1)?.firstOrNull()
+        }
+    } ?: return null
+    val line = address.getAddressLine(0) ?: return null
+    if (!address.hasLatitude() || !address.hasLongitude()) return null
+    // Android falls back to the street or city when it can't find the house, which could be in another zone.
+    return AndroidAddress(line, GeoPoint(address.latitude, address.longitude), 0.0)
+        .takeIf { isSameHouse(query, it.street) }
+}
+
+private fun geocoder(context: Context): Geocoder {
+    if (!Geocoder.isPresent()) throw IOException("This phone has no address service.")
+    return Geocoder(context)
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private suspend fun awaitAddress(request: (Geocoder.GeocodeListener) -> Unit): Address? {
+    val addresses = withTimeoutOrNull(15_000) {
+        suspendCancellableCoroutine<List<Address>> { continuation ->
+            request(object : Geocoder.GeocodeListener {
+                override fun onGeocode(results: MutableList<Address>) {
+                    if (continuation.isActive) continuation.resume(results)
+                }
+
+                override fun onError(message: String?) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(IOException(message ?: "Address lookup failed"))
+                    }
+                }
+            })
+        }
+    } ?: throw IOException("Address lookup timed out")
     return addresses.firstOrNull()
 }

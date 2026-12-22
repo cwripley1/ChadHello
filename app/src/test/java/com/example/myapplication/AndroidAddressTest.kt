@@ -1,7 +1,9 @@
 package com.example.myapplication
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AndroidAddressTest {
@@ -25,5 +27,22 @@ class AndroidAddressTest {
     fun handlesASinglePart() {
         assertEquals("Arizona", address("Arizona, USA").street)
         assertEquals("", address("Arizona, USA").area)
+    }
+
+    @Test
+    fun tidiesPastedAddresses() {
+        assertEquals("2535 E Taxidea Way, Phoenix, AZ 85048", addressQuery(" 2535 E Taxidea Way,\nPhoenix,  AZ 85048 "))
+        assertEquals("2535 E Taxidea Way Phoenix AZ 85048", addressQuery("2535 E Taxidea Way Phoenix AZ 85048"))
+        assertEquals("2535 E Taxidea Way, Arizona", addressQuery("2535 E Taxidea Way"))
+    }
+
+    @Test
+    fun matchesOnlyTheSameHouse() {
+        assertTrue(isSameHouse("2535 East Taxidea Way, Phoenix, AZ", "2535 E Taxidea Way"))
+        assertTrue(isSameHouse("4100 N 24th St", "4100 N 24TH ST"))
+        assertFalse(isSameHouse("2535 E Taxidea Way", "2537 E Taxidea Way"))
+        assertFalse(isSameHouse("2535 E Taxidea Way", "2535 E Desert Way"))
+        assertFalse(isSameHouse("2535 E Taxidea Way", "E Taxidea Way"))
+        assertFalse(isSameHouse("Phoenix, AZ", "Phoenix"))
     }
 }
