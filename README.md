@@ -16,6 +16,7 @@ The app checks for a new version when it opens. Tap **Update** when one appears.
 
 ## What it covers
 
+- Each school shows its math passing rate and its share of students who qualify for free or reduced-price lunch, from Arizona Department of Education data for 2024-25.
 - Home lookups use the City of Phoenix parcel map. The Android address tab works anywhere.
 - Assigned schools cover Ahwatukee. Elsewhere in the Phoenix area, the app shows the nearest public district schools, which may not be the assigned ones. Confirm with the district.
 
