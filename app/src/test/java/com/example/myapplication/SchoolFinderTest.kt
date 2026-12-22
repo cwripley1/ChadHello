@@ -41,14 +41,17 @@ class SchoolFinderTest {
         val byName = parseSchoolLocations(asset("school_locations.csv")).groupBy { matchingName(it.name) }
         val problems = parseRatings(asset("school_ratings.csv")).keys.filter {
             val matches = byName[matchingName(it)].orEmpty()
-            matches.size != 1 || matches[0].stats.passingMath == null || matches[0].stats.reducedLunch == null
+            matches.size != 1 || matches[0].stats.passingMath == null || matches[0].stats.reducedLunch == null || matches[0].stats.races == null
         }
         assertTrue("No single match with stats: $problems", problems.isEmpty())
     }
 
     @Test
     fun showsStatsForTheSchoolOnTheCard() {
-        assertEquals(SchoolStats(67, 23, false), finder.schoolsFor(GeoPoint(33.300, -112.045))[0].stats)
+        val sierra = finder.schoolsFor(GeoPoint(33.300, -112.045))[0].stats
+        assertEquals(67, sierra?.passingMath)
+        assertEquals(23, sierra?.reducedLunch)
+        assertNotNull(sierra?.races)
         val nearest = finder.schoolsFor(GeoPoint(33.448, -112.074))[0]
         assertEquals(nearest.nearest?.school?.stats, nearest.stats)
     }

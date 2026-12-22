@@ -270,6 +270,7 @@ private fun SchoolList(schools: List<HomeSchool>) {
                     if (assigned != null || nearest != null) {
                         Text(mathText(stats), style = MaterialTheme.typography.bodySmall)
                         Text(lunchText(stats), style = MaterialTheme.typography.bodySmall)
+                        Text(racesText(stats), style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (assigned != null) ScoreBadge(rating)
@@ -280,7 +281,8 @@ private fun SchoolList(schools: List<HomeSchool>) {
         }
         Text(
             "Math: students passing state tests; the state average is $STATE_PASSING_MATH%. Lunch: students who qualify " +
-                "for free or reduced-price meals; \"est.\" is a state estimate. Arizona Department of Education, 2024-25.",
+                "for free or reduced-price meals; \"est.\" is a state estimate. Arizona Department of Education, 2024-25. " +
+                "Students by race: federal data, 2024-25.",
             style = MaterialTheme.typography.bodySmall
         )
         if (schools.any { it.assigned != null }) {

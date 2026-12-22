@@ -2,8 +2,19 @@ package com.example.myapplication
 
 import java.net.URLEncoder
 
-/** State numbers for 2024-25, in percent. Null means not reported, often to protect privacy at small schools. */
-data class SchoolStats(val passingMath: Int?, val reducedLunch: Int?, val lunchIsEstimate: Boolean)
+/** Percent of students by race; rounding can make the total slightly off 100. */
+data class StudentRaces(
+    val asian: Int,
+    val mixed: Int,
+    val white: Int,
+    val hispanic: Int,
+    val black: Int,
+    val nativeAmerican: Int,
+    val pacificIslander: Int
+)
+
+/** Numbers for 2024-25, in percent. Null means not reported, often to protect privacy at small schools. */
+data class SchoolStats(val passingMath: Int?, val reducedLunch: Int?, val lunchIsEstimate: Boolean, val races: StudentRaces?)
 
 /** State average for all grades and schools, from the top of assets/school_locations.csv. */
 const val STATE_PASSING_MATH = 33
@@ -23,18 +34,25 @@ fun parseSchoolLocations(csv: String): List<SchoolLocation> =
     csv.lines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.map { line ->
         // Read from the end, in case a name has a comma.
         val fields = line.split(',')
-        val (low, high, lat, lon) = fields.takeLast(7)
-        val (math, lunch, estimated) = fields.takeLast(3)
+        val (low, high, lat, lon) = fields.takeLast(8)
+        val (math, lunch, estimated, races) = fields.takeLast(4)
         SchoolLocation(
-            name = fields.dropLast(7).joinToString(","),
+            name = fields.dropLast(8).joinToString(","),
             grades = low.toInt()..high.toInt(),
             point = GeoPoint(lat.toDouble(), lon.toDouble()),
-            stats = SchoolStats(math.toIntOrNull(), lunch.toIntOrNull(), lunchIsEstimate = estimated == "1")
+            stats = SchoolStats(math.toIntOrNull(), lunch.toIntOrNull(), estimated == "1", parseRaces(races))
         )
     }
 
 /** The area school_locations.csv covers, matching tools/build_school_locations.py. */
 fun isInSchoolListArea(point: GeoPoint): Boolean = point.lat in 33.2..34.0 && point.lon in -112.5..-111.8
+
+private fun parseRaces(field: String): StudentRaces? {
+    if (field.isEmpty()) return null
+    val percents = field.split('/').map(String::toInt)
+    val (asian, mixed, white, hispanic, black) = percents
+    return StudentRaces(asian, mixed, white, hispanic, black, percents[5], percents[6])
+}
 
 /** Goes by grades taught, not names: a K-8 school counts as both elementary and middle. */
 fun nearestSchools(from: GeoPoint, schools: List<SchoolLocation>): NearestSchools {
@@ -55,4 +73,16 @@ fun lunchText(stats: SchoolStats?): String {
     val percent = stats?.reducedLunch ?: return "Free/reduced lunch: not reported"
     // The state reports nothing higher than "98% or more".
     return "Free/reduced lunch: $percent%" + (if (percent >= 98) " or more" else "") + if (stats.lunchIsEstimate) " (est.)" else ""
+}
+
+/** The first five always show, in a fixed order that makes schools easy to compare. */
+fun racesText(stats: SchoolStats?): String {
+    val races = stats?.races ?: return "Students: not reported"
+    val always = listOf(
+        "Asian" to races.asian, "mixed race" to races.mixed, "White" to races.white,
+        "Hispanic" to races.hispanic, "Black" to races.black
+    )
+    val ifAny = listOf("Native American" to races.nativeAmerican, "Pacific Islander" to races.pacificIslander)
+        .filter { it.second > 0 }
+    return "Students: " + (always + ifAny).joinToString(", ") { (label, percent) -> "$label $percent%" }
 }
