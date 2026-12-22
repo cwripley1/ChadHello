@@ -92,7 +92,8 @@ fun AddressSearch(modifier: Modifier = Modifier) {
             Text(if (searching) "Looking up…" else "Look up address")
         }
         Text(
-            "Sends the address to Android's address service, and its location to the City of Phoenix parcel map.",
+            "Works anywhere in the US. Sends the address to Android's address service, and its location to the City of " +
+                "Phoenix parcel map and, outside the Phoenix area, the federal school search.",
             style = MaterialTheme.typography.bodySmall
         )
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -119,6 +120,6 @@ private suspend fun lookUp(context: Context, typed: String): FoundAddress? {
     ) else FoundAddress(
         address.street, address.area,
         listOfNotNull(address.zillowUrl?.let { "Zillow" to it }),
-        finder.schoolsFor(address.point)
+        finder.schoolsAnywhere(address.point)
     )
 }

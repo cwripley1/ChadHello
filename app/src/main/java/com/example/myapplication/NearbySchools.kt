@@ -1,7 +1,5 @@
 package com.example.myapplication
 
-import java.net.URLEncoder
-
 /** Percent of students by race; rounding can make the total slightly off 100. */
 data class StudentRaces(
     val asian: Int,
@@ -19,10 +17,25 @@ data class SchoolStats(val passingMath: Int?, val reducedLunch: Int?, val lunchI
 /** State average for all grades and schools, from the top of assets/school_locations.csv. */
 const val STATE_PASSING_MATH = 33
 
-/** A public school from assets/school_locations.csv. Grade -1 is preschool and 0 is kindergarten. */
-data class SchoolLocation(val name: String, val grades: IntRange, val point: GeoPoint, val stats: SchoolStats) {
-    val greatSchoolsUrl: String
-        get() = "https://www.greatschools.org/search/search.page?q=" + URLEncoder.encode(name, "UTF-8") + "&state=AZ"
+/**
+ * A public school. Grade -1 is preschool and 0 is kindergarten. [hasStateNumbers] is false for schools looked up
+ * live outside the Phoenix area, where the app has no math or lunch numbers.
+ */
+data class SchoolLocation(
+    val name: String,
+    val grades: IntRange,
+    val point: GeoPoint,
+    val stats: SchoolStats,
+    val state: String = "AZ",
+    val hasStateNumbers: Boolean = true
+) {
+    /**
+     * GreatSchools' list of public schools at one [level], nearest to this school first, so this one is at or near
+     * the top. Searching by name often misses, because names repeat and are abbreviated differently.
+     */
+    fun greatSchoolsUrl(level: String): String =
+        "https://www.greatschools.org/search/search.page?lat=${point.lat}&lon=${point.lon}&distance=5" +
+            "&gradeLevels=${level.take(1).lowercase()}&sort=distance&st=public&state=$state"
 }
 
 data class NearbySchool(val school: SchoolLocation, val distanceMeters: Double)
