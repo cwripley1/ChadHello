@@ -72,6 +72,9 @@ class ClaudePlantsTest {
 
     @Test
     fun addsThePlaceAsAHint() {
+        assertEquals("Flagstaff, Arizona", cityAndState("Flagstaff", "Coconino County", "Arizona"))
+        assertEquals("Coconino County, Arizona", cityAndState(null, "Coconino County", "Arizona"))
+        assertNull(cityAndState(null, " ", null))
         assertFalse("near" in plantPrompt("  "))
         assertTrue("taken near Flagstaff, Arizona. Use that only as a hint" in plantPrompt(" Flagstaff,\nArizona "))
     }

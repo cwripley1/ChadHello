@@ -52,7 +52,7 @@ Compares two services on photos picked with Android's photo picker, which needs 
 - Never put an API key in the app, the tests or this public repo, and never log one or show one in an error. Pl@ntNet's key goes in the web address, so never show or log its address or Java's network error messages either.
 - `PhotoLoader.kt` re-saves each photo at up to 1280 pixels, which also strips its location. Send that copy, never the original.
 - Always show a Pl@ntNet reference photo's credit with it. Pl@ntNet's free plan also asks apps to show its credit sentence and logo.
-- The city is typed by the user, stored on the phone and sent only to Claude, as a hint.
+- Claude also gets the phone's current city and state as a hint, from `currentCity` in `AddressLookup.kt`. Never send it anything more exact. Botany must still work when location is off or refused.
 - Haiku 5.5 rejects `temperature`, `top_p` and `top_k`, and `max_tokens` includes its thinking.
 
 ## Nearest home

@@ -19,7 +19,7 @@ private const val PROMPT =
         "and otherwise just the genus or family. Don't guess a species to seem precise. Use \"low\" confidence when " +
         "similar plants are easy to confuse with it. Return an empty list if there are no plants you can recognize."
 
-/** Asks Claude for every plant in a photo, on the account the key belongs to. [place] is where the user says they are. */
+/** Asks Claude for every plant in a photo, on the account the key belongs to. [place] is where the phone is now, or blank. */
 class ClaudePlants(private val apiKey: String, private val place: String) {
     suspend fun identify(jpeg: ByteArray): List<PlantMatch> = withContext(Dispatchers.IO) {
         val body = plantRequest(Base64.encodeToString(jpeg, Base64.NO_WRAP), place)
@@ -56,7 +56,7 @@ class ClaudePlants(private val apiKey: String, private val place: String) {
 fun plantPrompt(place: String): String {
     val cleaned = place.replace(Regex("\\s+"), " ").trim().take(80)
     return if (cleaned.isEmpty()) PROMPT
-    else "$PROMPT The photo was probably taken near $cleaned. Use that only as a hint, because gardens often have " +
+    else "$PROMPT The photo may have been taken near $cleaned. Use that only as a hint, because gardens often have " +
         "plants from elsewhere."
 }
 
