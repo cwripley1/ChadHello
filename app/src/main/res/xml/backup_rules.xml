@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and older. Everything is backed up except the user's Claude API key. -->
+<!-- Android 11 and older. Everything is backed up except the user's API keys. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="claude_key.xml" />
 </full-backup-content>

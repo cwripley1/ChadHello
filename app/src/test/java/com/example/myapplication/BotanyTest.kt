@@ -1,34 +1,23 @@
 package com.example.myapplication
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BotanyTest {
-    private fun match(name: String, scientific: String, confidence: Confidence) = PlantMatch(name, scientific, confidence)
+    private fun compare(plantNet: String, vararg claude: String) = agreement(
+        PlantNetMatch(null, plantNet, 0.5, null),
+        claude.map { PlantMatch(it, it, Confidence.HIGH) }
+    )
 
     @Test
-    fun combinesAPlantSeenInSeveralPhotos() {
-        val plants = groupPlants(
-            listOf(
-                "a" to listOf(
-                    match("Ocotillo", "Fouquieria splendens", Confidence.LOW),
-                    match("Agave", "Agave americana", Confidence.HIGH)
-                ),
-                "b" to listOf(match("Ocotillo plant", "fouquieria splendens ", Confidence.MEDIUM)),
-                "c" to emptyList()
-            )
-        )
-        assertEquals(listOf("Ocotillo plant", "Agave"), plants.map { it.commonName })
-        assertEquals(listOf("a", "b"), plants[0].photos)
-        assertEquals(Confidence.MEDIUM, plants[0].bestConfidence)
-    }
-
-    @Test
-    fun countsAPhotoOncePerPlant() {
-        val twice = List(2) { match("Agave", "Agave americana", Confidence.HIGH) }
-        assertEquals(listOf("a"), groupPlants(listOf("a" to twice)).single().photos)
-        assertTrue(groupPlants<String>(emptyList()).isEmpty())
+    fun comparesNames() {
+        assertEquals(Agreement.SPECIES, compare("Carnegiea gigantea", "Opuntia", "carnegiea  gigantea"))
+        assertEquals(Agreement.SPECIES, compare("Lantana × hybrida", "Lantana x hybrida"))
+        assertEquals(Agreement.SPECIES, compare("Agave americana", "Agave americana var. marginata"))
+        assertEquals(Agreement.GENUS, compare("Agave americana", "Agave sp."))
+        assertEquals(Agreement.GENUS, compare("Agave americana", "Agave"))
+        assertEquals(Agreement.NONE, compare("Agave americana", "Aloe americana"))
+        assertEquals(Agreement.NONE, compare("Agave americana"))
     }
 
     @Test

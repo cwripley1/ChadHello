@@ -15,15 +15,16 @@ import java.io.IOException
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private const val PHOTO_PIXELS = 1024
-private const val THUMBNAIL_PIXELS = 256
+// Pl@ntNet doesn't promise accuracy below 800 pixels on the short side.
+private const val PHOTO_PIXELS = 1280
+private const val THUMBNAIL_PIXELS = 480
 
 class LoadedPhoto(val jpeg: ByteArray, val thumbnail: ImageBitmap)
 
 /** Shrinks a photo and saves it as a new JPEG, which leaves out the original's location and other metadata. */
 suspend fun loadPhoto(context: Context, uri: Uri): LoadedPhoto = withContext(Dispatchers.IO) {
     val photo = decode(context, uri)
-    val jpeg = ByteArrayOutputStream().also { photo.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+    val jpeg = ByteArrayOutputStream().also { photo.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
     val (width, height) = fit(photo.width, photo.height, THUMBNAIL_PIXELS)
     LoadedPhoto(jpeg, Bitmap.createScaledBitmap(photo, width, height, true).asImageBitmap())
 }
