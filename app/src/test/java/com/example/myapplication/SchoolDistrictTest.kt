@@ -3,6 +3,7 @@ package com.example.myapplication
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.io.IOException
@@ -65,21 +66,48 @@ class SchoolDistrictTest {
         assertNull(districtText(found.map { it.copy(district = null) }))
     }
 
+    private val finder = SchoolFinder(
+        SchoolZones.parse(File("src/main/assets/school_zones.txt").readText()), emptyMap(), emptyList(),
+        mapOf("040000000001" to SchoolStats(50, 40, true, null))
+    )
+
     @Test
     fun combinesWithTheOfflineList() {
-        val listed = school("Oak School", -1..5, 0.02).copy(stats = SchoolStats(50, 40, false, null), hasStateNumbers = true, districtId = "")
-        val finder = SchoolFinder(SchoolZones.parse(File("src/main/assets/school_zones.txt").readText()), emptyMap(), listOf(listed))
         val live = districtSchools(home, listOf(whole), listOf(school("Oak", -1..5, 0.02)))
         val wrong = NearbySchool(school("Closer", 0..12, 0.01), 1.0)
         val offline = listOf("Elementary", "Middle", "High").map { HomeSchool(it, null, null, wrong, stats) }
         val zoned = offline.mapIndexed { index, it -> if (index == 2) it.copy(assigned = AssignedSchool("Zoned", null)) else it }
         val (elementary, middle, high) = finder.combine(zoned, live)
-        assertEquals(50, elementary.stats?.passingMath)
-        assertEquals("Oak School", elementary.nearest?.school?.name)
+        assertEquals("Oak", elementary.nearest?.school?.name)
         assertEquals("Closer", middle.nearest?.school?.name)
         assertEquals(Reach.ANY_DISTRICT, middle.reach)
         assertEquals("Zoned", high.assigned?.name)
         assertEquals(live, finder.combine(emptyList(), live))
+    }
+
+    @Test
+    fun addsArizonasNumbersById() {
+        val races = StudentRaces(1, 2, 3, 4, 5, 6, 7)
+        fun find(id: String, state: String) = finder.combine(
+            emptyList(),
+            districtSchools(home, listOf(whole), listOf(school("Oak", -1..5, 0.02).copy(id = id, state = state, stats = stats.copy(races = races))))
+        )[0]
+        assertEquals(SchoolStats(50, 40, true, races), find("040000000001", "AZ").stats)
+        assertEquals(find("040000000001", "AZ").stats, find("040000000001", "AZ").nearest?.school?.stats)
+        // Still says "not reported" for an Arizona school that isn't in the file.
+        assertEquals(true, find("040000000002", "AZ").nearest?.school?.hasStateNumbers)
+        assertNull(find("040000000002", "AZ").stats?.passingMath)
+        assertEquals(false, find("040000000001", "TX").nearest?.school?.hasStateNumbers)
+    }
+
+    @Test
+    fun readsTheStatewideFile() {
+        val numbers = parseStateNumbers(File("src/main/assets/arizona_schools.csv").readText())
+        assertTrue(numbers.size > 1000)
+        assertTrue(numbers.keys.all { Regex("04[0-9]{10}").matches(it) })
+        assertTrue(numbers.values.all { (it.passingMath ?: 0) in 0..100 && (it.reducedLunch ?: 0) in 0..98 })
+        assertEquals(SchoolStats(63, 23, false, null), numbers["040885002552"]) // Empire High
+        assertEquals(SchoolStats(null, 5, true, null), parseStateNumbers("# note\n040000000009,,5,1\n").values.single())
     }
 
     private fun high(name: String, away: Double, tenthGraders: Int?, district: String = whole.id) =

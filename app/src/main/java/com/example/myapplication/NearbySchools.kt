@@ -18,8 +18,8 @@ data class SchoolStats(val passingMath: Int?, val reducedLunch: Int?, val lunchI
 const val STATE_PASSING_MATH = 33
 
 /**
- * A public school. Grade -1 is preschool and 0 is kindergarten. [hasStateNumbers] is false for schools looked up
- * live outside the Phoenix area, where the app has no math or lunch numbers.
+ * A public school. Grade -1 is preschool and 0 is kindergarten. [hasStateNumbers] is false outside Arizona, where the
+ * app has no math or lunch numbers.
  */
 data class SchoolLocation(
     val name: String,
@@ -31,7 +31,9 @@ data class SchoolLocation(
     /** Blank in the offline list, which doesn't have it. */
     val districtId: String = "",
     /** Students in grades 1, 7 and 10, which stand for the three levels. Leaves out any not reported. */
-    val students: Map<Int, Int> = emptyMap()
+    val students: Map<Int, Int> = emptyMap(),
+    /** The federal school ID. Blank in the offline list, which doesn't have it. */
+    val id: String = ""
 ) {
     /**
      * GreatSchools' list of public schools at one [level], nearest to this school first, so this one is at or near
@@ -59,6 +61,13 @@ fun parseSchoolLocations(csv: String): List<SchoolLocation> =
             point = GeoPoint(lat.toDouble(), lon.toDouble()),
             stats = SchoolStats(math.toIntOrNull(), lunch.toIntOrNull(), estimated == "1", parseRaces(races))
         )
+    }
+
+/** Math and lunch numbers for Arizona schools by federal ID, from arizona_schools.csv. They don't include race. */
+fun parseStateNumbers(csv: String): Map<String, SchoolStats> =
+    csv.lines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.associate { line ->
+        val (id, math, lunch, estimated) = line.split(',')
+        id to SchoolStats(math.toIntOrNull(), lunch.toIntOrNull(), estimated == "1", null)
     }
 
 /** The area school_locations.csv covers, matching tools/build_school_locations.py. */
