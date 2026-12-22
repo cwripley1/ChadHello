@@ -4,19 +4,20 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,18 +37,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 
 private const val PLANTNET_SITE = "https://my.plantnet.org/"
@@ -59,11 +62,13 @@ private sealed interface Answer<out T> {
     data class Got<T>(val value: T) : Answer<T>
 }
 
-private class Choice(val match: PlantNetMatch, val reference: ImageBitmap?)
+private class Choice(val match: PlantNetMatch, val references: List<Pair<ReferencePhoto, Bitmap>>)
 
 private class PlantResult(
     val photos: List<ImageBitmap>,
     val plantNet: Answer<List<Choice>>,
+    /** Claude's pick from Pl@ntNet's choices, or its own answer when there are none to pick from. */
+    val pick: Answer<ClaudePick>,
     val claude: Answer<List<PlantMatch>>
 )
 
@@ -134,16 +139,22 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
                 }
                 if (photos.isEmpty()) return@launch
                 val jpegs = photos.map { it.jpeg }
-                result = coroutineScope {
-                    val fromPlantNet = async {
-                        ask(plantNet) { service ->
-                            service.identify(jpegs)
-                                .map { match -> match to async { match.reference?.let { loadReference(it) } } }
-                                .map { (match, reference) -> Choice(match, reference.await()) }
-                        }
+                val thumbnails = photos.map { it.thumbnail }
+                val fromPlantNet = ask(plantNet) { service ->
+                    service.identify(jpegs).map { Choice(it, loadReferences(it)) }
+                }
+                val choices = (fromPlantNet as? Answer.Got)?.value.orEmpty()
+                // Show Pl@ntNet's choices while Claude is still looking.
+                result = PlantResult(thumbnails, fromPlantNet, Answer.NotAsked, Answer.NotAsked)
+                result = if (choices.isEmpty()) {
+                    PlantResult(thumbnails, fromPlantNet, Answer.NotAsked, ask(claude) { it.identify(jpegs) })
+                } else {
+                    val pick = ask(claude) { service ->
+                        service.pick(jpegs, choices.map { choice ->
+                            PickChoice(choice.match.scientificName, choice.references.map { (_, photo) -> photo.toJpeg() })
+                        })
                     }
-                    val fromClaude = async { ask(claude) { it.identify(jpegs) } }
-                    PlantResult(photos.map { it.thumbnail }, fromPlantNet.await(), fromClaude.await())
+                    PlantResult(thumbnails, fromPlantNet, pick, Answer.NotAsked)
                 }
             } finally {
                 progress = null
@@ -174,7 +185,7 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
     ) {
         Text("Botany", style = MaterialTheme.typography.displayMedium)
         keys?.let { saved ->
-            if (saved.isEmpty()) Text("Find out what a plant is from photos of it. Add one key, or both to compare.")
+            if (saved.isEmpty()) Text("Find out what a plant is from photos of it. Works best with both keys: Pl@ntNet finds the closest matches and Claude picks one.")
             else {
                 Text(
                     "Take up to $MAX_PHOTOS_PER_PLANT photos of one plant, then choose them here:\n" +
@@ -249,26 +260,29 @@ private suspend fun <S : Any, T> ask(service: S?, question: suspend (S) -> T): A
     }
 }
 
+private suspend fun loadReferences(match: PlantNetMatch): List<Pair<ReferencePhoto, Bitmap>> = coroutineScope {
+    match.references.map { reference -> async { loadReference(reference)?.let { reference to it } } }
+        .awaitAll().filterNotNull()
+}
+
+private suspend fun Bitmap.toJpeg(): ByteArray = withContext(Dispatchers.IO) {
+    ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+}
+
 @Composable
 private fun PlantCard(result: PlantResult) {
     val choices = (result.plantNet as? Answer.Got)?.value
+    val pick = (result.pick as? Answer.Got)?.value
     val claude = (result.claude as? Answer.Got)?.value
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (result.photos.size == 1) "Your photo" else "Your photos", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                result.photos.forEach { SquarePhoto(it, 160.dp) }
-            }
-            if (result.plantNet != Answer.NotAsked) {
-                Text("Pl@ntNet", style = MaterialTheme.typography.labelLarge)
-                when {
-                    choices == null -> ProblemText(result.plantNet)
-                    choices.isEmpty() -> Text("No plant found.")
-                    else -> choices.forEachIndexed { index, choice -> ChoiceRow(index + 1, choice) }
-                }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (pick != null) PickSummary(pick, choices.orEmpty())
+            if (result.pick is Answer.Failed) {
+                SectionTitle("Claude's pick")
+                ProblemText(result.pick)
             }
             if (result.claude != Answer.NotAsked) {
-                Text("Claude", style = MaterialTheme.typography.labelLarge)
+                SectionTitle("Claude")
                 when {
                     claude == null -> ProblemText(result.claude)
                     claude.isEmpty() -> Text("No plant recognized.")
@@ -277,9 +291,39 @@ private fun PlantCard(result: PlantResult) {
                     }
                 }
             }
-            agreementText(choices.orEmpty().map { it.match }, claude.orEmpty())?.let {
-                Text(it, color = MaterialTheme.colorScheme.primary)
+            SectionTitle("Your photos (${result.photos.size})")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                result.photos.forEach { SquarePhoto(it, Modifier.weight(1f)) }
+                // Keeps one or two photos from filling the screen.
+                repeat(3 - result.photos.size) { Spacer(Modifier.weight(1f)) }
             }
+            if (result.plantNet != Answer.NotAsked) {
+                SectionTitle("Pl@ntNet's closest matches")
+                when {
+                    choices == null -> ProblemText(result.plantNet)
+                    choices.isEmpty() -> Text("No plant found.")
+                    else -> choices.forEachIndexed { index, choice -> ChoiceItem(index, choice, picked = pick?.choice == index) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) = Text(text, style = MaterialTheme.typography.labelLarge)
+
+@Composable
+private fun PickSummary(pick: ClaudePick, choices: List<Choice>) {
+    val match = pick.choice?.let { choices.getOrNull(it) }?.match
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionTitle("Claude's pick, ${pick.confidence.label} confidence")
+        Text(
+            match?.let { plantName(it.commonName, it.scientificName) } ?: "None of Pl@ntNet's matches",
+            style = MaterialTheme.typography.titleLarge
+        )
+        if (pick.reason.isNotEmpty()) Text(pick.reason)
+        if (pick.nextPhoto.isNotEmpty()) {
+            Text("To be more sure: ${pick.nextPhoto}", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -288,17 +332,24 @@ private fun PlantCard(result: PlantResult) {
 private fun ProblemText(answer: Answer<*>) =
     Text((answer as? Answer.Failed)?.message.orEmpty(), color = MaterialTheme.colorScheme.error)
 
-/** One of Pl@ntNet's choices, with a photo of that species to compare. */
+/** One of Pl@ntNet's choices, with photos of that species to compare. */
 @Composable
-private fun ChoiceRow(number: Int, choice: Choice) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (choice.reference != null) SquarePhoto(choice.reference, 120.dp)
-        Column(Modifier.weight(1f)) {
-            Text("$number. ${plantName(choice.match.commonName, choice.match.scientificName)}")
-            Text("Score ${(choice.match.score * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
-            if (choice.reference != null) {
-                Text("Photo: ${choice.match.reference?.credit.orEmpty()}", style = MaterialTheme.typography.labelSmall)
+private fun ChoiceItem(index: Int, choice: Choice, picked: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("${index + 1}. ${plantName(choice.match.commonName, choice.match.scientificName)}")
+        Text(
+            "Score ${(choice.match.score * 100).roundToInt()}%" + if (picked) ", Claude's pick" else "",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            choice.references.forEach { (reference, photo) ->
+                Column(Modifier.weight(1f)) {
+                    SquarePhoto(remember(photo) { photo.asImageBitmap() }, Modifier)
+                    Text("${partLabel(reference.part)}: ${reference.credit}", style = MaterialTheme.typography.labelSmall)
+                }
             }
+            if (choice.references.size == 1) Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -307,12 +358,13 @@ private fun plantName(common: String?, scientific: String) =
     if (common == null || common.equals(scientific, ignoreCase = true)) scientific else "$common ($scientific)"
 
 @Composable
-private fun SquarePhoto(photo: ImageBitmap, size: Dp) = Image(
+private fun SquarePhoto(photo: ImageBitmap, modifier: Modifier) = Image(
     bitmap = photo,
-    contentDescription = null, // The text beside or above it describes it.
+    contentDescription = null, // The text near it describes it.
     contentScale = ContentScale.Crop,
-    modifier = Modifier
-        .size(size)
+    modifier = modifier
+        .fillMaxWidth()
+        .aspectRatio(1f)
         .clip(RoundedCornerShape(8.dp))
 )
 

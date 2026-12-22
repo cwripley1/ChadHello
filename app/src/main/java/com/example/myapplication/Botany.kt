@@ -11,33 +11,29 @@ data class PlantNetMatch(
     val commonName: String?,
     val scientificName: String,
     val score: Double,
-    val reference: ReferencePhoto?
+    val references: List<ReferencePhoto>
 )
 
-/** A photo of the species from Pl@ntNet, which must be shown with its [credit]. */
-data class ReferencePhoto(val url: String, val credit: String)
+/** Which of Pl@ntNet's choices Claude thinks matches, counting from 0, or null if none does. */
+data class ClaudePick(val choice: Int?, val confidence: Confidence, val reason: String, val nextPhoto: String)
+
+/** A photo of the species from Pl@ntNet, which must be shown with its [credit]. [part] is what it shows, like "flower". */
+data class ReferencePhoto(val url: String, val credit: String, val part: String)
 
 /** A problem that would hit every photo, such as a bad key, with a message to show. Never contains the key. */
 class ServiceException(message: String) : Exception(message)
 
-/** How Claude's plants compare with Pl@ntNet's choices, which are in order with the best first. Null if either has none. */
-fun agreementText(plantNet: List<PlantNetMatch>, claude: List<PlantMatch>): String? {
-    if (plantNet.isEmpty() || claude.isEmpty()) return null
-    val choices = plantNet.map { nameParts(it.scientificName) }
-    val named = claude.map { nameParts(it.scientificName) }
-    val sameSpecies = choices.indexOfFirst { it.second != null && it in named }
-    val sameGenus = choices.indexOfFirst { choice -> named.any { it.first == choice.first } }
-    return when {
-        sameSpecies == 0 -> "Both name the same species"
-        sameSpecies > 0 -> "Claude names Pl@ntNet's choice ${sameSpecies + 1}"
-        sameGenus == 0 -> "Both name the same genus"
-        sameGenus > 0 -> "Claude names the genus of Pl@ntNet's choice ${sameGenus + 1}"
-        else -> "They disagree"
-    }
+/**
+ * A whole-plant photo and a flower photo if there are any, then whatever else there is. Pl@ntNet lists the photos
+ * most like the user's first, so taking the first ones would often show only leaves.
+ */
+fun pickReferences(photos: List<ReferencePhoto>, count: Int = 2): List<ReferencePhoto> {
+    val preferred = listOf("habit", "flower", "fruit").mapNotNull { part -> photos.firstOrNull { it.part == part } }
+    return (preferred + photos).distinct().take(count)
 }
 
-/** Genus and species, leaving out hybrid marks, "sp." and anything after the species, such as a variety. */
-private fun nameParts(scientificName: String): Pair<String, String?> {
-    val words = scientificName.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() && it != "×" && it != "x" }
-    return words.firstOrNull().orEmpty() to words.getOrNull(1)?.takeUnless { it.trimEnd('.') in setOf("sp", "spp", "species") }
+fun partLabel(part: String): String = when (part) {
+    "habit" -> "Whole plant"
+    "flower", "leaf", "fruit", "bark" -> part.replaceFirstChar(Char::uppercase)
+    else -> "Photo"
 }
