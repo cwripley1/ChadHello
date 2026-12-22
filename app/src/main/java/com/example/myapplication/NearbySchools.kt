@@ -29,7 +29,9 @@ data class SchoolLocation(
     val state: String = "AZ",
     val hasStateNumbers: Boolean = true,
     /** Blank in the offline list, which doesn't have it. */
-    val districtId: String = ""
+    val districtId: String = "",
+    /** Students in grades 1, 7 and 10, which stand for the three levels. Leaves out any not reported. */
+    val students: Map<Int, Int> = emptyMap()
 ) {
     /**
      * GreatSchools' list of public schools at one [level], nearest to this school first, so this one is at or near
@@ -69,16 +71,26 @@ private fun parseRaces(field: String): StudentRaces? {
     return StudentRaces(asian, mixed, white, hispanic, black, percents[5], percents[6])
 }
 
+/**
+ * Leaves out small specialty programs, which the federal data often calls regular schools: any with under a tenth as many
+ * students in [grade] as the largest in the same district. Comparing within the district keeps small rural schools.
+ */
+fun mainSchools(schools: List<SchoolLocation>, grade: Int): List<SchoolLocation> =
+    schools.groupBy { it.districtId }.values.flatMap { district ->
+        val largest = district.maxOf { it.students[grade] ?: 0 }
+        district.filter { school -> school.students[grade]?.let { it * 10 >= largest } ?: true }
+    }
+
 /** Goes by grades taught, not names: a K-8 school counts as both elementary and middle. */
 fun nearestSchools(from: GeoPoint, schools: List<SchoolLocation>): NearestSchools {
-    fun nearest(teaches: (IntRange) -> Boolean) = schools.filter { teaches(it.grades) }
+    fun nearest(grade: Int, teaches: (IntRange) -> Boolean) = mainSchools(schools.filter { teaches(it.grades) }, grade)
         .map { NearbySchool(it, distanceMeters(from, it.point)) }
         .minByOrNull { it.distanceMeters }
     return NearestSchools(
-        elementary = nearest { 1 in it },
+        elementary = nearest(1) { 1 in it },
         // Many high schools list grade 7 or 8 for students taking classes early.
-        middle = nearest { 7 in it && it.last <= 9 },
-        high = nearest { 10 in it }
+        middle = nearest(7) { 7 in it && it.last <= 9 },
+        high = nearest(10) { 10 in it }
     )
 }
 

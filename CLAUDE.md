@@ -94,6 +94,7 @@ Where the zones don't cover a home, `NationalSchools.kt` looks up its district l
 
 - The district is reliable but the school is a guess, so keep the notes on the card. Only a district with one school at a level is certain.
 - Never pick a school across a district line without saying so. A nearer school in the wrong district was a real bug.
+- A school can list a grade it has no students in, and the federal data calls many small programs regular schools. `mainSchools` skips those by comparing enrollment within the district. The offline Phoenix list has no enrollment, so it can't.
 - Some places have separate elementary and high school districts, so match the district by grade.
 - A few district IDs, such as New York City's, match no schools. Those homes, and Phoenix-area homes when the search fails, get the nearest in any district (`NearbySchools.kt`).
 

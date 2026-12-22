@@ -82,6 +82,31 @@ class SchoolDistrictTest {
         assertEquals(live, finder.combine(emptyList(), live))
     }
 
+    private fun high(name: String, away: Double, tenthGraders: Int?, district: String = whole.id) =
+        school(name, 9..12, away, district).copy(students = if (tenthGraders == null) emptyMap() else mapOf(10 to tenthGraders))
+
+    @Test
+    fun skipsSmallProgramsForTheMainSchool() {
+        fun find(vararg schools: SchoolLocation) = districtSchools(home, listOf(whole), schools.toList())[2]
+        val empty = high("Blended", 0.01, 0)
+        val main = high("Main", 0.02, 216)
+        assertEquals("Main", find(empty, main, high("Largest", 0.05, 454)).nearest?.school?.name)
+        assertEquals("Main", find(high("Tiny", 0.01, 21), main).nearest?.school?.name)
+        // An empty grade doesn't make a second high school, but a small program does.
+        assertEquals(Reach.ONLY_IN_DISTRICT, find(empty, main).reach)
+        assertEquals(Reach.HOME_DISTRICT, find(high("Tiny", 0.01, 21), main).reach)
+    }
+
+    @Test
+    fun keepsSmallSchoolsWithNothingBiggerInTheDistrict() {
+        val rural = high("Rural", 0.01, 6)
+        assertEquals("Rural", districtSchools(home, listOf(whole), listOf(rural, high("City", 0.02, 900, "1000009")))[2].nearest?.school?.name)
+        assertEquals(listOf(rural), mainSchools(listOf(rural), 10))
+        val unknown = high("Unknown", 0.01, null)
+        assertEquals("Unknown", nearestSchools(home, listOf(unknown, high("Big", 0.02, 900))).high?.school?.name)
+        assertEquals("Opening", nearestSchools(home, listOf(high("Opening", 0.01, 0))).high?.school?.name)
+    }
+
     @Test
     fun saysHowSureItIs() {
         assertEquals("Only high school in the district (1.5 mi)", nearestNote("High", Reach.ONLY_IN_DISTRICT, "1.5 mi"))
