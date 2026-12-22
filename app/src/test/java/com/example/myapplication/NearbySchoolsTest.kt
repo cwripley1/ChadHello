@@ -47,13 +47,13 @@ class NearbySchoolsTest {
     fun levelIsNullWithoutASchool() = assertNull(nearestSchools(GeoPoint(33.4, -112.0), emptyList()).high)
 
     @Test
-    fun readsNamesWithCommasAndEncodesLinks() {
+    fun readsNamesWithCommasAndMakesLinks() {
         val school = parseSchoolLocations("# note\nArts, Music & More,-1,8,33.5,-112.0,,98,1,14/8/52/20/5/1/0\n").single()
         assertEquals("Arts, Music & More", school.name)
         assertEquals(SchoolStats(null, 98, true, StudentRaces(14, 8, 52, 20, 5, 1, 0)), school.stats)
         assertEquals(
-            "https://www.greatschools.org/search/search.page?q=Arts%2C+Music+%26+More&state=AZ",
-            school.greatSchoolsUrl
+            "https://www.greatschools.org/search/search.page?lat=33.5&lon=-112.0&distance=5&gradeLevels=m&sort=distance&st=public&state=AZ",
+            school.greatSchoolsUrl("Middle")
         )
     }
 

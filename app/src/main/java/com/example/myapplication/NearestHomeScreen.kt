@@ -117,7 +117,8 @@ fun NearestHomeScreen(modifier: Modifier = Modifier) {
             }
         ) { Text(if (searching) "Finding…" else "Find nearest home") }
         Text(
-            "Sends your location to the City of Phoenix parcel map and Android's address service when you tap.",
+            "When you tap, sends your location to the City of Phoenix parcel map and Android's address service, " +
+                "and outside the Phoenix area to the federal school search.",
             style = MaterialTheme.typography.bodySmall
         )
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -255,7 +256,7 @@ fun AddressCard(
 @Composable
 private fun SchoolList(schools: List<HomeSchool>) {
     if (schools.isEmpty()) {
-        Text("Schools: outside the area this app covers")
+        Text("Couldn't find public schools near here. Check your connection and try again.")
         return
     }
     val uriHandler = LocalUriHandler.current
@@ -271,23 +272,34 @@ private fun SchoolList(schools: List<HomeSchool>) {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     if (assigned != null || nearest != null) {
-                        Text(mathText(stats), style = MaterialTheme.typography.bodySmall)
-                        Text(lunchText(stats), style = MaterialTheme.typography.bodySmall)
+                        if (assigned != null || nearest?.school?.hasStateNumbers == true) {
+                            Text(mathText(stats), style = MaterialTheme.typography.bodySmall)
+                            Text(lunchText(stats), style = MaterialTheme.typography.bodySmall)
+                        }
                         Text(racesText(stats), style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (assigned != null) ScoreBadge(rating)
                 else nearest?.let {
-                    TextButton(onClick = { uriHandler.openUri(it.school.greatSchoolsUrl) }) { Text("See score") }
+                    TextButton(onClick = { uriHandler.openUri(it.school.greatSchoolsUrl(level)) }) { Text("See score") }
                 }
             }
         }
-        Text(
-            "Math: students passing state tests; the state average is $STATE_PASSING_MATH%. Lunch: students who qualify " +
-                "for free or reduced-price meals; \"est.\" is a state estimate. Arizona Department of Education, 2024-25. " +
-                "Students by race: federal data, 2024-25.",
-            style = MaterialTheme.typography.bodySmall
-        )
+        val hasStateNumbers = schools.any { it.assigned != null || it.nearest?.school?.hasStateNumbers == true }
+        if (hasStateNumbers) {
+            Text(
+                "Math: students passing state tests; the state average is $STATE_PASSING_MATH%. Lunch: students who qualify " +
+                    "for free or reduced-price meals; \"est.\" is a state estimate. Arizona Department of Education, 2024-25. " +
+                    "Students by race: federal data, 2024-25.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        } else {
+            Text(
+                "Math and lunch numbers cover only the Phoenix area. \"See score\" lists GreatSchools' nearest schools " +
+                    "first, so check that the name matches.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         if (schools.any { it.assigned != null }) {
             Text(
                 "2027-28 zones from Kyrene and Tempe Union maps; confirm with the district. " +
@@ -341,7 +353,7 @@ private suspend fun findAddresses(context: Context): Results? {
         val address = async {
             attempt {
                 geocoderAddress(context, point)?.let {
-                    NearbyAddress(it, finder.await().getOrThrow().schoolsFor(it.point))
+                    NearbyAddress(it, finder.await().getOrThrow().schoolsAnywhere(it.point))
                 }
             }
         }
