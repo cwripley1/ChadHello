@@ -29,11 +29,30 @@ if ($LASTEXITCODE -eq 0) {
 - If the phone is locked, the app launches behind the lock screen.
 - Debug builds are a separate app, "ChadHello Dev" (`io.github.cwripley1.chadhello.debug`), so they sit beside the released "ChadHello".
 
+## Testing on the emulator
+
+When the phone isn't reachable, use the emulator on this PC. Start it in the background, wait for `adb -s emulator-5580 shell getprop sys.boot_completed` to print 1, and stop it with `adb -s emulator-5580 emu kill`:
+
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd Medium_Phone_API_37.0 -no-window -no-audio -read-only -no-snapshot-save -port 5580
+```
+
+- Set a fake location with `adb -s emulator-5580 emu geo fix <longitude> <latitude>`, and repeat it after tapping the button, because the app waits for a fresh fix. `-112.03 33.31` is the usual test point.
+- Opening the staging build here also counts as the release check before a push. Real GPS still needs the phone.
+
 ## Nearest home
 
 `NearestHomeScreen.kt` shows two address sources side by side: the City of Phoenix parcel map (single-family lots, free, no key) and Android's Geocoder. `AddressLookup.kt` holds the lookups and `Homes.kt` the parsing and distance math.
 
 - `AddressLookupTest` (on-phone) calls the live services with an arbitrary point. Never put Chad's real location or home search data in this public repo.
+
+## School zones
+
+Each home card shows its 2027-28 Kyrene elementary and middle schools and its Tempe Union high school, looked up offline from the middle of the lot by `SchoolZones.kt`.
+
+- `app/src/main/assets/school_zones.txt` is generated from Kyrene's maps by `tools/build_school_zones.py`; don't edit it by hand or commit the map images.
+- Lagos has no zone on purpose: it is open enrollment only, so nearby homes are assigned to Milenio.
+- `school_zone_points.csv` in the test resources holds the expected answers at arbitrary points, from the home-search skill's own lookup. Regenerate both when the boundary year changes.
 
 ## Releases
 

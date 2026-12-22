@@ -13,7 +13,9 @@ data class Home(
     val zip: String,
     val apn: String,
     /** Distance to the edge of the lot; 0 when standing on it. */
-    val distanceMeters: Double
+    val distanceMeters: Double,
+    /** Middle of the lot. */
+    val center: GeoPoint
 ) {
     val zillowUrl: String
         get() = "https://www.zillow.com/homes/" + "$street, $city, AZ $zip".replace(' ', '-') + "_rb/"
@@ -48,10 +50,16 @@ fun parseHomes(json: String, from: GeoPoint): List<Home> {
             city = parts[1].toTitleCase(),
             zip = parts[2],
             apn = attributes.optString("APN"),
-            distanceMeters = distanceToLotMeters(from, lot)
+            distanceMeters = distanceToLotMeters(from, lot),
+            center = centerOf(lot.flatten())
         )
     }.sortedBy { it.distanceMeters }
 }
+
+private fun centerOf(points: List<GeoPoint>) = GeoPoint(
+    lat = (points.minOf { it.lat } + points.maxOf { it.lat }) / 2,
+    lon = (points.minOf { it.lon } + points.maxOf { it.lon }) / 2
+)
 
 /** Distance from a point to a lot outline, or 0 if the point is inside it. */
 fun distanceToLotMeters(from: GeoPoint, rings: List<List<GeoPoint>>): Double {

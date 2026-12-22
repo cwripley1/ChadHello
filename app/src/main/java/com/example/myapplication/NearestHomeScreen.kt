@@ -33,14 +33,18 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
+private data class NearbyHome(val home: Home, val schools: Schools?)
 
 private data class Results(
     val accuracyMeters: Float,
-    val homes: Result<List<Home>>,
+    val homes: Result<List<NearbyHome>>,
     val androidAddress: Result<String?>
 )
 
@@ -114,6 +118,10 @@ private fun ResultsList(results: Results) {
             onSuccess = { homes ->
                 if (homes.isEmpty()) Text("No single-family homes found nearby. This map may not cover areas outside Phoenix.")
                 homes.forEach { HomeCard(it) }
+                if (homes.any { it.schools != null }) Text(
+                    "School zones are for 2027-28, read from Kyrene and Tempe Union maps. Confirm with the district before relying on them.",
+                    style = MaterialTheme.typography.bodySmall
+                )
             },
             onFailure = { Text("Couldn't reach the parcel map: ${it.message}") }
         )
@@ -129,18 +137,37 @@ private fun ResultsList(results: Results) {
 }
 
 @Composable
-private fun HomeCard(home: Home) {
+private fun HomeCard(nearby: NearbyHome) {
+    val (home, schools) = nearby
     val uriHandler = LocalUriHandler.current
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Text(home.street, style = MaterialTheme.typography.titleMedium)
             Text("${home.city}, AZ ${home.zip}")
             Text(if (home.distanceMeters == 0.0) "You're on this lot" else "${feet(home.distanceMeters)} away")
+            SchoolList(schools)
             Row {
                 TextButton(onClick = { uriHandler.openUri(home.zillowUrl) }) { Text("Zillow") }
                 TextButton(onClick = { uriHandler.openUri(home.countyUrl) }) { Text("County record") }
             }
         }
+    }
+}
+
+@Composable
+private fun SchoolList(schools: Schools?) {
+    Column(Modifier.padding(top = 8.dp)) {
+        if (schools == null) {
+            Text("Schools: outside the area this app covers")
+            return@Column
+        }
+        listOf("Elementary" to schools.elementary, "Middle" to schools.middle, "High" to schools.high)
+            .forEach { (level, school) ->
+                Text("$level: ${school?.name ?: "not covered here"}")
+                school?.note?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
     }
 }
 
@@ -152,10 +179,19 @@ private suspend fun findAddresses(context: Context): Results? {
     val location = currentLocation(context) ?: return null
     val point = GeoPoint(location.latitude, location.longitude)
     return coroutineScope {
-        val homes = async { attempt { nearestHomes(point) } }
+        val homes = async {
+            attempt {
+                val zones = loadSchoolZones(context)
+                nearestHomes(point).map { NearbyHome(it, zones.schoolsAt(it.center)) }
+            }
+        }
         val address = async { attempt { geocoderAddress(context, point) } }
         Results(location.accuracy, homes.await(), address.await())
     }
+}
+
+private suspend fun loadSchoolZones(context: Context): SchoolZones = withContext(Dispatchers.IO) {
+    SchoolZones.parse(context.assets.open("school_zones.txt").bufferedReader().use { it.readText() })
 }
 
 private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
