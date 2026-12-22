@@ -2,7 +2,7 @@
 
 An Android app that finds the homes nearest to you in Phoenix and shows their schools.
 
-**[Download the latest version](https://github.com/cwripley1/ChadHello/releases/latest/download/ChadHello.apk)** (Android 7 or newer)
+**[Download the latest version](https://github.com/cwripley1/ChadHello/releases/latest/download/ChadHello.apk)** (Android 7.1 or newer)
 
 ## Install
 
@@ -21,6 +21,12 @@ Choose up to 5 photos of one plant to find out what it is. [Pl@ntNet](https://my
 Each needs your own key: a free [Pl@ntNet key](https://my.plantnet.org/settings/api-key), or a [Claude API key](https://platform.claude.com/settings/keys) billed to your API account. The app keeps keys encrypted on your phone and sends each one only to its own service, along with the photos you choose, without their location. If you allow location, Claude also gets your current city and state as a hint. Both can be wrong, so don't eat or handle a plant based on their answers.
 
 The image-based plant species identification service used, is based on the Pl@ntNet recognition API, regularly updated and accessible through the site https://my.plantnet.org/
+
+## Finance
+
+See your bank, card and investment accounts in one place, through [Plaid](https://plaid.com). It can only read accounts, not move money. The app walks you through creating your own free Plaid developer account, trying it with fake banks, and then turning on real ones. Plaid's free Trial covers 10 real banks in total, for people in the US and Canada.
+
+Your Plaid keys and bank tokens are encrypted on your phone and sent only to Plaid. Balances and transactions aren't saved. Finance locks with your phone's fingerprint or PIN. Save a password-protected backup after linking a real bank, because uninstalling the app erases its tokens and linking again uses up another of the 10.
 
 ## What it covers
 

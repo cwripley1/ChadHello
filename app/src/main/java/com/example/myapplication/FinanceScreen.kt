@@ -1,0 +1,602 @@
+package com.example.myapplication
+
+import android.app.Activity
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.plaid.link.OpenPlaidLink
+import com.plaid.link.Plaid
+import com.plaid.link.configuration.linkTokenConfiguration
+import com.plaid.link.result.LinkExit
+import com.plaid.link.result.LinkSuccess
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.NumberFormat
+import java.util.Locale
+
+private const val MISSING_BANK_PAGE = "https://dashboard.plaid.com/activity/status/oauth-institutions"
+private const val FEW_TRANSACTIONS = 25
+private const val MAX_BACKUP_BYTES = 1_000_000
+
+private sealed interface Dialog {
+    data class ConfirmLink(val kind: LinkKind) : Dialog
+    data class ConfirmRemove(val bank: LinkedBank) : Dialog
+    data object ConfirmStartOver : Dialog
+    data object NewPassword : Dialog
+    data class OldPassword(val file: Uri) : Dialog
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FinanceScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = remember { FinanceStore(context) }
+    val plaid = remember { PhoneFinanceRepository(store, context.packageName) }
+    var state by remember { mutableStateOf<FinanceState?>(null) }
+    var unreadable by remember { mutableStateOf(false) }
+    var data by remember { mutableStateOf<Map<String, BankData>>(emptyMap()) }
+    var busy by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var dialog by remember { mutableStateOf<Dialog?>(null) }
+    // Survives Android closing the app while the user is at their bank.
+    var signingIn by rememberSaveable { mutableStateOf<String?>(null) }
+    // Plain remember, so the password isn't written to the app's saved screen state.
+    var backupPassword by remember { mutableStateOf<String?>(null) }
+
+    val banks = state?.let { saved -> saved.banks.filter { it.environment == saved.environment } }.orEmpty()
+    val open = FinanceLock.unlocked || state?.banks.isNullOrEmpty()
+
+    /** Runs one action at a time and shows what went wrong, if anything. [always] is for work that can't be dropped. */
+    fun run(always: Boolean = false, action: suspend () -> Unit) {
+        if (busy && !always) return
+        problem = null
+        notice = null
+        busy = true
+        scope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: UnreadableStateException) {
+                unreadable = true
+            } catch (e: Exception) {
+                problem = userMessage(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    suspend fun refresh() {
+        refreshing = true
+        try {
+            try {
+                plaid.finishPending()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The banks that are already linked can still load.
+                problem = userMessage(e)
+            }
+            val saved = store.load()
+            state = saved
+            val current = saved.banks.filter { it.environment == saved.environment }
+            data = current.map { bank -> scope.async { bank.itemId to plaid.load(bank.itemId) } }.awaitAll().toMap()
+        } finally {
+            refreshing = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            state = store.load()
+        } catch (_: UnreadableStateException) {
+            unreadable = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            problem = "This phone couldn't store Finance data securely."
+        }
+    }
+
+    // Loads the banks once they're unlocked, and again after switching between fake and real ones.
+    LaunchedEffect(state?.environment, FinanceLock.unlocked, state == null) {
+        val saved = state ?: return@LaunchedEffect
+        if (saved.pending.isNotEmpty() || (FinanceLock.unlocked && saved.banks.isNotEmpty())) run { refresh() }
+    }
+
+    DisposableEffect(context) {
+        val lifecycle = (context as ComponentActivity).lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            // Turning the phone also stops the screen, but only for a moment.
+            if (event == Lifecycle.Event.ON_STOP) FinanceLock.left()
+            if (event == Lifecycle.Event.ON_START) FinanceLock.returned()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    // These stay registered while Finance is locked, so a result that arrives then isn't lost.
+    val linkLauncher = rememberLauncherForActivityResult(OpenPlaidLink()) { result ->
+        val bankId = signingIn
+        signingIn = null
+        when (result) {
+            is LinkSuccess -> {
+                // The user just signed in to a bank here, so don't ask again right away.
+                if (state?.banks?.isEmpty() == true) FinanceLock.unlock()
+                // Dropping this would waste a real link.
+                run(always = true) {
+                    if (bankId == null) {
+                        plaid.finishLink(result.publicToken, result.metadata.institution?.name ?: "Bank")
+                    }
+                    refresh()
+                }
+            }
+            // No error means the user closed it.
+            is LinkExit -> result.error?.let { problem = "Plaid: ${it.displayMessage ?: it.errorMessage}" }
+        }
+    }
+    val unlockLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) FinanceLock.unlock()
+    }
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { file ->
+        val password = backupPassword
+        backupPassword = null
+        if (file != null) run {
+            if (password == null) throw ServiceException("The app restarted, so the backup wasn't written. Try again.")
+            state = saveBackup(context, store, file, password)
+            notice = "Backup saved. Keep the password somewhere safe, because the file can't be opened without it."
+        }
+    }
+    val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
+        if (file != null) dialog = Dialog.OldPassword(file)
+    }
+
+    fun openPlaid(token: suspend () -> String) = run {
+        val linkToken = token()
+        val session = Plaid.createPlaidLinkSession(context, linkTokenConfiguration { this.token = linkToken })
+        linkLauncher.launch(session)
+    }
+
+    fun link(kind: LinkKind) {
+        signingIn = null
+        openPlaid { plaid.startLink(kind) }
+    }
+
+    fun askToLink(kind: LinkKind) {
+        val saved = state ?: return
+        when {
+            !hasScreenLock(context) -> problem = "Set a screen lock on this phone first. Finance uses it to protect your accounts."
+            saved.environment == PlaidEnvironment.PRODUCTION -> dialog = Dialog.ConfirmLink(kind)
+            else -> link(kind)
+        }
+    }
+
+    fun unlock() {
+        val intent = unlockIntent(context)
+        if (intent == null) problem = "Set a screen lock on this phone to open Finance." else unlockLauncher.launch(intent)
+    }
+
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = { if (open && banks.isNotEmpty()) run { refresh() } },
+        modifier = modifier.fillMaxSize()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("Finance", style = MaterialTheme.typography.displayMedium)
+            problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            notice?.let { Text(it) }
+            val saved = state
+            when {
+                unreadable -> UnreadableCard(
+                    onRetry = {
+                        unreadable = false
+                        run { state = store.load() }
+                    },
+                    onStartOver = { dialog = Dialog.ConfirmStartOver }
+                )
+                saved == null -> Unit
+                !open -> {
+                    Text("Your accounts are locked.")
+                    Button(onClick = ::unlock) { Text("Unlock") }
+                }
+                else -> {
+                    if (banks.isEmpty() && setupStep(saved) != SetupStep.DONE) {
+                        Text("See your bank, card and investment accounts in one place. The app can only read them. It can't move money.")
+                    }
+                    if (saved.environment == PlaidEnvironment.SANDBOX && banks.isNotEmpty()) {
+                        Text("Test mode: these banks and amounts are fake.", color = MaterialTheme.colorScheme.primary)
+                    }
+                    if (banks.isNotEmpty()) {
+                        TotalCard(banks.mapNotNull { data[it.itemId] })
+                        banks.forEach { bank ->
+                            BankCard(
+                                bank, data[bank.itemId], busy,
+                                onSignIn = {
+                                    openPlaid { plaid.startSignIn(bank.itemId).also { signingIn = bank.itemId } }
+                                },
+                                onRemove = { dialog = Dialog.ConfirmRemove(bank) }
+                            )
+                        }
+                        TransactionsCard(banks.mapNotNull { data[it.itemId] })
+                    }
+                    PlaidSetup(
+                        saved, busy,
+                        SetupActions(
+                            hasAccount = { run { state = store.update { it.copy(hasAccount = true) } } },
+                            saveKeys = { id, secret, environment -> run { state = plaid.saveKeys(id, secret, environment) } },
+                            checkPackage = { run { state = plaid.checkPackage() } },
+                            linkSandbox = { askToLink(LinkKind.BANK) },
+                            skipSandbox = { run { state = store.update { it.copy(sandboxDone = true) } } }
+                        )
+                    )
+                    if (saved.packageReady && saved.secret(saved.environment).isNotEmpty() && setupStep(saved) != SetupStep.SANDBOX) {
+                        LinkCard(saved, busy, ::askToLink)
+                    }
+                    if (setupStep(saved) != SetupStep.ACCOUNT) {
+                        OptionsCard(
+                            saved, busy,
+                            onSwitch = { environment -> run { state = store.update { it.copy(environment = environment) } } },
+                            onSaveBackup = { dialog = Dialog.NewPassword },
+                            onOpenBackup = { openLauncher.launch(arrayOf("*/*")) },
+                            onStartOver = { dialog = Dialog.ConfirmStartOver }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    when (val shown = dialog) {
+        null -> Unit
+        is Dialog.ConfirmLink -> {
+            val used = state?.productionLinks ?: 0
+            ConfirmDialog(
+                title = "Use a real bank link?",
+                text = "This app has used $used of your $TRIAL_LINKS Trial links. A new bank uses one for good, even if you remove it later." +
+                    (if (banks.isEmpty()) "" else " Already linked: ${banks.joinToString { it.name }}. To fix one of those, use its Sign in again button instead.") +
+                    (if (used >= TRIAL_LINKS) " Plaid will probably refuse this one." else ""),
+                action = "Continue",
+                onConfirm = {
+                    dialog = null
+                    link(shown.kind)
+                },
+                onDismiss = { dialog = null }
+            )
+        }
+        is Dialog.ConfirmRemove -> ConfirmDialog(
+            title = "Remove ${shown.bank.name}?",
+            text = "Plaid stops reading this bank." +
+                if (shown.bank.environment == PlaidEnvironment.PRODUCTION) " You don't get the link back, so linking it again uses another." else "",
+            action = "Remove",
+            onConfirm = {
+                dialog = null
+                run {
+                    plaid.remove(shown.bank.itemId)
+                    data = data - shown.bank.itemId
+                    state = store.load()
+                }
+            },
+            onDismiss = { dialog = null }
+        )
+        Dialog.ConfirmStartOver -> ConfirmDialog(
+            title = "Erase everything in Finance?",
+            text = "This deletes your Plaid keys and linked banks from this phone. Real links you've used stay used, " +
+                "and without a backup you'd have to link those banks again.",
+            action = "Erase",
+            onConfirm = {
+                dialog = null
+                run {
+                    state = store.startOver()
+                    data = emptyMap()
+                    unreadable = false
+                }
+            },
+            onDismiss = { dialog = null }
+        )
+        Dialog.NewPassword -> PasswordDialog(
+            title = "Choose a backup password",
+            text = "The backup holds the tokens for your linked banks, so use at least $MIN_BACKUP_PASSWORD characters. It leaves out your Plaid keys.",
+            confirmTwice = true,
+            onConfirm = {
+                dialog = null
+                backupPassword = it
+                saveLauncher.launch("chadhello-finance-backup.json")
+            },
+            onDismiss = { dialog = null }
+        )
+        is Dialog.OldPassword -> PasswordDialog(
+            title = "Enter the backup's password",
+            text = "Banks in the backup are added to the ones already here.",
+            confirmTwice = false,
+            onConfirm = { password ->
+                dialog = null
+                run {
+                    state = openBackup(context, store, shown.file, password)
+                    notice = "Backup restored."
+                    if (FinanceLock.unlocked) refresh()
+                }
+            },
+            onDismiss = { dialog = null }
+        )
+    }
+}
+
+private fun userMessage(problem: Exception): String = when (problem) {
+    is ServiceException, is PlaidException -> problem.message.orEmpty()
+    is UnreadableStateException -> "This phone can't read its saved Finance data."
+    else -> "Something went wrong. Try again."
+}
+
+private suspend fun saveBackup(context: Context, store: FinanceStore, file: Uri, password: String): FinanceState {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) throw ServiceException("Backups need Android 8 or newer.")
+    val state = store.load()
+    withContext(Dispatchers.IO) {
+        val text = writeBackup(TokenBackup(state.banks, state.productionLinks), password)
+        try {
+            val stream = context.contentResolver.openOutputStream(file, "wt") ?: throw ServiceException("Couldn't write that file.")
+            stream.use { it.write(text.toByteArray()) }
+        } catch (_: java.io.IOException) {
+            throw ServiceException("Couldn't write that file.")
+        }
+    }
+    // A bank linked in the meantime isn't in the file.
+    return store.update { if (it.banks == state.banks) it.copy(backedUp = true) else it }
+}
+
+private suspend fun openBackup(context: Context, store: FinanceStore, file: Uri, password: String): FinanceState {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) throw ServiceException("Backups need Android 8 or newer.")
+    val backup = withContext(Dispatchers.IO) {
+        val bytes = try {
+            context.contentResolver.openInputStream(file)?.use { stream ->
+                val buffer = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (buffer.size() <= MAX_BACKUP_BYTES) {
+                    val count = stream.read(chunk)
+                    if (count < 0) break
+                    buffer.write(chunk, 0, count)
+                }
+                buffer.toByteArray()
+            }
+        } catch (_: java.io.IOException) {
+            null
+        } ?: throw ServiceException("Couldn't open that file.")
+        if (bytes.size > MAX_BACKUP_BYTES) throw ServiceException("That isn't a ChadHello finance backup.")
+        readBackup(String(bytes), password)
+    }
+    return store.update { it.withBackup(backup) }
+}
+
+@Composable
+private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Small(text: String) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** A name on the left, an amount on the right, and an optional smaller line under the name. */
+@Composable
+private fun AmountRow(name: String, amount: String, detail: String = "") {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(name)
+            if (detail.isNotEmpty()) Small(detail)
+        }
+        Text(amount)
+    }
+}
+
+@Composable
+private fun TotalCard(data: List<BankData>) {
+    val totals = netWorth(data.flatMap { it.accounts })
+    if (totals.isEmpty()) return
+    SectionCard("Total") {
+        totals.forEach { (currency, total) -> Text(money(total, currency), style = MaterialTheme.typography.headlineMedium) }
+        Small("What you own minus what you owe, in the accounts linked here. Plaid usually updates about once a day.")
+    }
+}
+
+@Composable
+private fun BankCard(bank: LinkedBank, data: BankData?, busy: Boolean, onSignIn: () -> Unit, onRemove: () -> Unit) {
+    SectionCard(bank.name) {
+        if (data == null) Small("Not loaded yet. Pull down to refresh.")
+        else {
+            if (data.needsSignIn) {
+                Text("This bank needs you to sign in again.", color = MaterialTheme.colorScheme.error)
+                Button(enabled = !busy, onClick = onSignIn) { Text("Sign in again") }
+            }
+            data.problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+            data.accounts.forEach { account ->
+                AmountRow(
+                    account.name + if (account.mask.isEmpty()) "" else " ••${account.mask}",
+                    account.balance?.let { money(it, account.currency) } ?: "No balance",
+                    if (account.isDebt) "Owed" else ""
+                )
+            }
+            if (data.holdings.isNotEmpty()) {
+                Text("Holdings", style = MaterialTheme.typography.labelLarge)
+                data.holdings.forEach { HoldingRow(it) }
+            }
+        }
+        TextButton(enabled = !busy, onClick = onRemove) { Text("Remove") }
+    }
+}
+
+@Composable
+private fun HoldingRow(holding: Holding) {
+    val quantity = NumberFormat.getNumberInstance(Locale.US).apply { maximumFractionDigits = 4 }.format(holding.quantity)
+    val cost = holding.costBasis?.let { ", cost ${money(it, holding.currency)}" }.orEmpty()
+    AmountRow(
+        if (holding.ticker.isEmpty()) holding.name else "${holding.ticker}: ${holding.name}",
+        holding.value?.let { money(it, holding.currency) } ?: "No price",
+        "$quantity held$cost"
+    )
+}
+
+@Composable
+private fun TransactionsCard(data: List<BankData>) {
+    var showAll by remember { mutableStateOf(false) }
+    val transactions = data.flatMap { it.transactions }.sortedByDescending { it.date }
+    if (transactions.isEmpty()) return
+    val accounts = data.flatMap { it.accounts }.associateBy { it.id }
+    SectionCard("Last $TRANSACTION_DAYS days") {
+        (if (showAll) transactions else transactions.take(FEW_TRANSACTIONS)).forEach {
+            val account = accounts[it.accountId]?.name?.let { name -> ", $name" }.orEmpty()
+            AmountRow(it.name, signedMoney(it), it.date + account + if (it.pending) ", pending" else "")
+        }
+        if (!showAll && transactions.size > FEW_TRANSACTIONS) {
+            TextButton(onClick = { showAll = true }) { Text("Show all ${transactions.size}") }
+        }
+    }
+}
+
+@Composable
+private fun LinkCard(state: FinanceState, busy: Boolean, onLink: (LinkKind) -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    val real = state.environment == PlaidEnvironment.PRODUCTION
+    SectionCard(if (real) "Link an account" else "Link a fake account") {
+        LinkKind.entries.forEach { kind ->
+            Button(enabled = !busy, onClick = { onLink(kind) }) { Text(kind.label) }
+        }
+        if (real) {
+            Small("${state.productionLinks} of $TRIAL_LINKS real links used, as counted by this app.")
+            Small("Some banks and brokers, such as Schwab, can take a few days to turn on, and Fidelity may need a request.")
+            TextButton(onClick = { uriHandler.openUri(MISSING_BANK_PAGE) }) { Text("Check a missing bank") }
+        } else Small("Sign in with user_good and pass_good. Never type a real bank password in test mode.")
+    }
+}
+
+@Composable
+private fun OptionsCard(
+    state: FinanceState,
+    busy: Boolean,
+    onSwitch: (PlaidEnvironment) -> Unit,
+    onSaveBackup: () -> Unit,
+    onOpenBackup: () -> Unit,
+    onStartOver: () -> Unit
+) {
+    SectionCard("Backup and options") {
+        if (!state.backedUp) {
+            Text(
+                "Your real banks aren't backed up. If you uninstall the app or lose this phone, linking them again uses up more links.",
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        if (state.banks.isNotEmpty()) TextButton(enabled = !busy, onClick = onSaveBackup) { Text("Save a backup") }
+        TextButton(enabled = !busy, onClick = onOpenBackup) { Text("Restore a backup") }
+        PlaidEnvironment.entries.filter { it != state.environment && state.secret(it).isNotEmpty() }.forEach {
+            TextButton(enabled = !busy, onClick = { onSwitch(it) }) {
+                Text(if (it == PlaidEnvironment.SANDBOX) "Switch to fake banks" else "Switch to real banks")
+            }
+        }
+        TextButton(enabled = !busy, onClick = onStartOver) { Text("Erase and start over") }
+    }
+}
+
+@Composable
+private fun UnreadableCard(onRetry: () -> Unit, onStartOver: () -> Unit) {
+    SectionCard("Can't read your saved accounts") {
+        Text("Android couldn't unlock what Finance saved. Nothing has been deleted. Try again, or restart the phone. If that doesn't help, start over and restore a backup.")
+        Button(onClick = onRetry) { Text("Try again") }
+        TextButton(onClick = onStartOver) { Text("Erase and start over") }
+    }
+}
+
+@Composable
+private fun ConfirmDialog(title: String, text: String, action: String, onConfirm: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(title) },
+    text = { Text(text) },
+    confirmButton = { TextButton(onClick = onConfirm) { Text(action) } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+)
+
+@Composable
+private fun PasswordDialog(title: String, text: String, confirmTwice: Boolean, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var password by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    val ready = if (confirmTwice) password.length >= MIN_BACKUP_PASSWORD && password == again else password.isNotEmpty()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text)
+                PasswordField("Password", password) { password = it }
+                if (confirmTwice) PasswordField("Password again", again) { again = it }
+            }
+        },
+        confirmButton = { TextButton(enabled = ready, onClick = { onConfirm(password) }) { Text("Continue") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun PasswordField(label: String, value: String, onChange: (String) -> Unit) = OutlinedTextField(
+    value = value,
+    onValueChange = onChange,
+    label = { Text(label) },
+    singleLine = true,
+    visualTransformation = PasswordVisualTransformation(),
+    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+)

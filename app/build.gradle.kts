@@ -15,7 +15,7 @@ android {
 
     defaultConfig {
         applicationId = "io.github.cwripley1.chadhello"
-        minSdk = 24
+        minSdk = 25 // Plaid needs it.
         targetSdk = 37
         versionCode = ciVersionCode ?: 1
         versionName = "1.0.${ciVersionCode ?: 0}"
@@ -73,6 +73,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.plaid.link)
     testImplementation(libs.junit)
     testImplementation(libs.json) // Android only stubs org.json in local tests
     androidTestImplementation(platform(libs.androidx.compose.bom))

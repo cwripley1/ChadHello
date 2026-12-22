@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and older. Everything is backed up except the user's API keys. -->
+<!-- Android 11 and older. Everything is backed up except the user's API keys and Plaid tokens. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="claude_key.xml" />
+    <exclude domain="sharedpref" path="finance.xml" />
 </full-backup-content>
