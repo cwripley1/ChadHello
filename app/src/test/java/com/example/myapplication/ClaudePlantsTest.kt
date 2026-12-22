@@ -98,9 +98,10 @@ class ClaudePlantsTest {
 
     @Test
     fun readsThePick() {
-        fun pick(choice: Int) = reply("""{"choice":$choice,"confidence":"medium","reason":" Narrow petals. ","next_photo":""}""")
-        assertEquals(ClaudePick(1, Confidence.MEDIUM, "Narrow petals.", ""), parsePick(pick(2), 3))
+        fun pick(choice: Int) = reply("""{"choice":$choice,"common_name":"Orchid tree","confidence":"medium","reason":" Narrow petals. ","next_photo":""}""")
+        assertEquals(ClaudePick(1, "Orchid tree", Confidence.MEDIUM, "Narrow petals.", ""), parsePick(pick(2), 3))
         assertNull(parsePick(pick(0), 3).choice)
+        assertEquals("", parsePick(pick(0), 3).commonName)
         assertThrows(IOException::class.java) { parsePick(pick(4), 3) }
         assertThrows(IOException::class.java) { parsePick(reply("{}"), 3) }
     }

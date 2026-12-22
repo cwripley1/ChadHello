@@ -14,8 +14,8 @@ data class PlantNetMatch(
     val references: List<ReferencePhoto>
 )
 
-/** Which of Pl@ntNet's choices Claude thinks matches, counting from 0, or null if none does. */
-data class ClaudePick(val choice: Int?, val confidence: Confidence, val reason: String, val nextPhoto: String)
+/** Which of Pl@ntNet's choices Claude thinks matches, counting from 0, or null if none does. [commonName] may be blank. */
+data class ClaudePick(val choice: Int?, val commonName: String, val confidence: Confidence, val reason: String, val nextPhoto: String)
 
 /** A photo of the species from Pl@ntNet, which must be shown with its [credit]. [part] is what it shows, like "flower". */
 data class ReferencePhoto(val url: String, val credit: String, val part: String)
@@ -37,3 +37,8 @@ fun partLabel(part: String): String = when (part) {
     "flower", "leaf", "fruit", "bark" -> part.replaceFirstChar(Char::uppercase)
     else -> "Photo"
 }
+
+/** The everyday name to show first: Claude's, or else Pl@ntNet's, or else the scientific name. */
+fun headline(pick: ClaudePick, match: PlantNetMatch): String =
+    (pick.commonName.ifBlank { match.commonName.orEmpty() }.ifBlank { match.scientificName })
+        .replaceFirstChar(Char::uppercase)

@@ -27,7 +27,9 @@ private const val PICK_PROMPT =
         "leaves attach, petal width and shape, stamens, fruit and bark. The reference photos may show different parts " +
         "or growing conditions, so weigh what you know of each species as well. The order of the choices means nothing. " +
         "Answer 0 if none of them fits. Use \"low\" confidence if the photos don't show what separates the choices. " +
-        "In reason, give one short sentence naming the visible details that decided it. In next_photo, give one short " +
+        "In common_name, give the plain English name most people in the United States use for the plant you chose, such as " +
+        "\"Purple orchid tree\", never the scientific name, or leave it empty for 0. " +
+        "In reason, give one short sentence in everyday words naming the visible details that decided it. In next_photo, give one short " +
         "sentence saying which photo of the plant would help most to be sure, or leave it empty if you're already sure."
 
 /** One species for Claude to consider, with its reference photos as JPEGs. */
@@ -137,6 +139,7 @@ fun pickRequest(jpegsBase64: List<String>, choices: List<Pair<String, List<Strin
         content,
         objectType(
             "choice" to JSONObject().put("type", "integer").put("enum", JSONArray((0..choices.size).toList())),
+            "common_name" to string,
             "confidence" to confidenceType(),
             "reason" to string,
             "next_photo" to string
@@ -181,6 +184,7 @@ fun parsePick(reply: String, choices: Int): ClaudePick = readAnswer(reply) { ans
     if (number !in 0..choices) throw IOException("Unexpected answer")
     ClaudePick(
         choice = if (number == 0) null else number - 1,
+        commonName = if (number == 0) "" else answer.optString("common_name").trim(),
         confidence = confidence(answer),
         reason = answer.optString("reason").trim(),
         nextPhoto = answer.optString("next_photo").trim()
