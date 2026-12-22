@@ -48,9 +48,9 @@ class NearbySchoolsTest {
 
     @Test
     fun readsNamesWithCommasAndEncodesLinks() {
-        val school = parseSchoolLocations("# note\nArts, Music & More,-1,8,33.5,-112.0,,98,1\n").single()
+        val school = parseSchoolLocations("# note\nArts, Music & More,-1,8,33.5,-112.0,,98,1,14/8/52/20/5/1/0\n").single()
         assertEquals("Arts, Music & More", school.name)
-        assertEquals(SchoolStats(null, 98, true), school.stats)
+        assertEquals(SchoolStats(null, 98, true, StudentRaces(14, 8, 52, 20, 5, 1, 0)), school.stats)
         assertEquals(
             "https://www.greatschools.org/search/search.page?q=Arts%2C+Music+%26+More&state=AZ",
             school.greatSchoolsUrl
@@ -69,10 +69,31 @@ class NearbySchoolsTest {
 
     @Test
     fun describesStats() {
-        assertEquals("Math: 70% passing", mathText(SchoolStats(70, 18, false)))
-        assertEquals("Free/reduced lunch: 18%", lunchText(SchoolStats(70, 18, false)))
-        assertEquals("Free/reduced lunch: 98% or more (est.)", lunchText(SchoolStats(70, 98, true)))
+        assertEquals("Math: 70% passing", mathText(SchoolStats(70, 18, false, null)))
+        assertEquals("Free/reduced lunch: 18%", lunchText(SchoolStats(70, 18, false, null)))
+        assertEquals("Free/reduced lunch: 98% or more (est.)", lunchText(SchoolStats(70, 98, true, null)))
         assertEquals("Math: not reported", mathText(null))
         assertEquals("Free/reduced lunch: not reported", lunchText(null))
+    }
+
+    @Test
+    fun describesRaces() {
+        fun text(races: StudentRaces?) = racesText(SchoolStats(null, null, false, races))
+        assertEquals(
+            "Students: Asian 14%, mixed race 8%, White 52%, Hispanic 20%, Black 5%, Native American 1%",
+            text(StudentRaces(14, 8, 52, 20, 5, 1, 0))
+        )
+        assertEquals(
+            "Students: Asian 0%, mixed race 0%, White 0%, Hispanic 100%, Black 0%",
+            text(StudentRaces(0, 0, 0, 100, 0, 0, 0))
+        )
+        assertEquals("Students: not reported", text(null))
+    }
+
+    @Test
+    fun racesAddUpToAboutAHundred() {
+        val races = schools.mapNotNull { it.stats.races }
+        assertTrue(races.size > 500)
+        assertTrue(races.all { it.asian + it.mixed + it.white + it.hispanic + it.black + it.nativeAmerican + it.pacificIslander in 97..103 })
     }
 }
