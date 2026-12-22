@@ -56,6 +56,11 @@ Tapping a home card expands it to show its 2027-28 Kyrene elementary and middle 
 - The high school line in `SchoolZones.kt` follows Chandler Blvd and Mountain Pkwy, with a warning within about 500 ft. North of Ray Rd the district map is vague, so homes within half a mile of the diagonal get a "confirm" note.
 - `school_zone_points.csv` in the test resources holds the expected elementary and middle schools at arbitrary points, from the home-search skill's own lookup. Regenerate both when the boundary year changes.
 
+Where the zones don't cover a home, `NearbySchools.kt` shows the nearest public district school at each level instead, labeled as not necessarily assigned, with a link to look up its GreatSchools score.
+
+- `school_locations.csv` is generated from NCES data by `tools/build_school_locations.py`; don't edit it by hand. When updating it, also change the year shown in `NearestHomeScreen.kt`.
+- Don't copy GreatSchools scores into it. Their API leaves out the 1-10 scores and its terms don't allow storing the data.
+
 ## Releases
 
 Every push to `main`, except one that only changes Markdown files, runs `.github/workflows/release.yml`: unit tests, a signed release build, then a GitHub Release with the APK. The phone gets it through Obtainium. The version code is the workflow run number.

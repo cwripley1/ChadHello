@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -51,10 +52,15 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class RatedSchool(val level: String, val school: AssignedSchool?, val rating: Int?)
+/** The school a home is assigned to, or the nearest one where the zones don't cover it. */
+private data class HomeSchool(
+    val level: String,
+    val assigned: AssignedSchool?,
+    val rating: Int?,
+    val nearest: NearbySchool?
+)
 
-/** Null schools means the home is outside the area the zones cover. */
-private data class NearbyHome(val home: Home, val schools: List<RatedSchool>?)
+private data class NearbyHome(val home: Home, val schools: List<HomeSchool>)
 
 private data class Results(
     val accuracyMeters: Float,
@@ -216,29 +222,40 @@ private fun HomeCard(nearby: NearbyHome, expanded: Boolean, onClick: () -> Unit)
 }
 
 @Composable
-private fun SchoolList(schools: List<RatedSchool>?) {
-    if (schools == null) {
-        Text("Schools: outside the area this app covers")
-        return
-    }
+private fun SchoolList(schools: List<HomeSchool>) {
+    val uriHandler = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        schools.forEach { (level, school, rating) ->
+        schools.forEach { (level, assigned, rating, nearest) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(level, style = MaterialTheme.typography.labelMedium)
-                    Text(school?.name ?: "Not covered here")
-                    school?.note?.let {
+                    Text(assigned?.name ?: nearest?.school?.name ?: "Not covered here")
+                    val note = if (assigned != null) assigned.note
+                    else nearest?.let { "Nearest (${miles(it.distanceMeters)}), not necessarily assigned" }
+                    note?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
-                if (school != null) ScoreBadge(rating)
+                if (assigned != null) ScoreBadge(rating)
+                else nearest?.let {
+                    TextButton(onClick = { uriHandler.openUri(it.school.greatSchoolsUrl) }) { Text("See score") }
+                }
             }
         }
-        Text(
-            "2027-28 zones from Kyrene and Tempe Union maps; confirm with the district. " +
-                "Scores: GreatSchools, Nov 2026.",
-            style = MaterialTheme.typography.bodySmall
-        )
+        if (schools.any { it.assigned != null }) {
+            Text(
+                "2027-28 zones from Kyrene and Tempe Union maps; confirm with the district. " +
+                    "Scores: GreatSchools, Nov 2026.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        if (schools.any { it.assigned == null && it.nearest != null }) {
+            Text(
+                "Nearest public district schools in a straight line, from 2024-25 federal data. " +
+                    "Some may have closed or may not serve this address.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
 }
 
@@ -261,6 +278,8 @@ private fun ScoreBadge(rating: Int?) {
 
 private fun feet(meters: Double) = "${(meters * 3.28084).roundToInt()} ft"
 
+private fun miles(meters: Double) = String.format(Locale.US, "%.1f mi", meters / 1609.344)
+
 /** Runs both lookups at once; one failing doesn't hide the other. Null means no location fix. */
 @RequiresPermission(Manifest.permission.ACCESS_FINE_LOCATION)
 private suspend fun findAddresses(context: Context): Results? {
@@ -271,12 +290,20 @@ private suspend fun findAddresses(context: Context): Results? {
             attempt {
                 val zones = SchoolZones.parse(readAsset(context, "school_zones.txt"))
                 val ratings = parseRatings(readAsset(context, "school_ratings.csv"))
+                val locations = parseSchoolLocations(readAsset(context, "school_locations.csv"))
                 nearestHomes(point).map { home ->
-                    val schools = zones.schoolsAt(home.center)?.let {
-                        listOf("Elementary" to it.elementary, "Middle" to it.middle, "High" to it.high)
-                            .map { (level, school) -> RatedSchool(level, school, ratings[school?.name]) }
-                    }
-                    NearbyHome(home, schools)
+                    val zoned = zones.schoolsAt(home.center)
+                    val nearest = nearestSchools(home.center, locations)
+                    fun school(level: String, assigned: AssignedSchool?, nearby: NearbySchool?) =
+                        HomeSchool(level, assigned, ratings[assigned?.name], nearby)
+                    NearbyHome(
+                        home,
+                        listOf(
+                            school("Elementary", zoned?.elementary, nearest.elementary),
+                            school("Middle", zoned?.middle, nearest.middle),
+                            school("High", zoned?.high, nearest.high)
+                        )
+                    )
                 }
             }
         }

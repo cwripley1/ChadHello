@@ -74,6 +74,8 @@ fun isInside(point: GeoPoint, rings: List<List<GeoPoint>>): Boolean =
         }
     } % 2 == 1
 
+fun distanceMeters(from: GeoPoint, to: GeoPoint): Double = distanceToLineMeters(from, listOf(to, to))
+
 /** Distance from a point to the nearest part of a line. */
 fun distanceToLineMeters(from: GeoPoint, line: List<GeoPoint>): Double {
     // Flat x/y meters centered on the point: accurate enough within a few miles.
