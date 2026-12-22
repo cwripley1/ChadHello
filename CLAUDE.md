@@ -46,11 +46,12 @@ When the phone isn't reachable, use the emulator on this PC. Start it in the bac
 
 ## Botany
 
-Lists the plants in photos picked with Android's photo picker, which needs no permission. It is a skeleton: `samplePlantIdentifier` in `Botany.kt` returns made-up plants, and the screen says so.
+Lists the plants in photos picked with Android's photo picker, which needs no permission. `ClaudePlants.kt` sends each photo to Claude Haiku 5.5 in its own request and reads a structured reply. There is no agent and no server.
 
-- To add the vision model, write another `PlantIdentifier` and pass it to `BotanyScreen`. Then remove the "Preview" and "Sample plants" wording, and say where photos are sent.
-- Never put a model API key in the app or this public repo: anyone can pull one out of an APK. Call the model through a small server that holds the key.
+- Each user enters their own Claude API key. `ApiKeyStore.kt` keeps it encrypted on the phone, and the rules in `res/xml` leave it out of backups. Keep those rules matched to the preference file's name, `claude_key`.
+- Never put an API key in the app, the tests or this public repo, and never log one or show one in an error. To share Botany with people who have no key, call Claude through a small server instead.
 - `PhotoLoader.kt` re-saves each photo at up to 1024 pixels, which also strips its location. Send that copy, never the original.
+- Haiku 5.5 rejects `temperature`, `top_p` and `top_k`, and `max_tokens` includes its thinking.
 
 ## Nearest home
 

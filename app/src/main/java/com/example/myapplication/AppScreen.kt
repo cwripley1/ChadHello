@@ -1,6 +1,8 @@
 package com.example.myapplication
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -37,7 +39,7 @@ fun AppScreen() {
         }
     ) { innerPadding ->
         // Keeps the other section loaded, so switching doesn't lose its results.
-        HorizontalPager(pager, Modifier.padding(innerPadding), beyondViewportPageCount = 1) { page ->
+        HorizontalPager(pager, Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding(), beyondViewportPageCount = 1) { page ->
             when (Section.entries[page]) {
                 Section.HOMES -> NearestHomeScreen()
                 Section.BOTANY -> BotanyScreen()
