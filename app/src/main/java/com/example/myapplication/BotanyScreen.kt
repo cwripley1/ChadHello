@@ -55,17 +55,20 @@ import kotlin.math.roundToInt
 
 private const val PLANTNET_SITE = "https://my.plantnet.org/"
 
-private sealed interface Answer<out T> {
+/** What one service said. */
+sealed interface Answer<out T> {
     /** No key for this service. */
     data object NotAsked : Answer<Nothing>
     data class Failed(val message: String) : Answer<Nothing>
     data class Got<T>(val value: T) : Answer<T>
 }
 
-private class Choice(val match: PlantNetMatch, val references: List<Pair<ReferencePhoto, Bitmap>>)
+class Choice(val match: PlantNetMatch, val references: List<Pair<ReferencePhoto, Bitmap>>)
 
-private class PlantResult(
+class PlantResult(
     val photos: List<ImageBitmap>,
+    /** The same photos as sent, for the report. */
+    val jpegs: List<ByteArray>,
     val plantNet: Answer<List<Choice>>,
     /** Claude's pick from Pl@ntNet's choices, or its own answer when there are none to pick from. */
     val pick: Answer<ClaudePick>,
@@ -82,6 +85,7 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
     var progress by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<PlantResult?>(null) }
+    var sharing by remember { mutableStateOf(false) }
     var unreadable by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -111,6 +115,22 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
         scope.launch {
             withContext(Dispatchers.IO) { keyStore.clear(service) }
             keys = keys.orEmpty() - service
+        }
+    }
+
+    fun shareReport(report: PlantResult) {
+        problem = null
+        sharing = true
+        scope.launch {
+            try {
+                sharePlantReport(context, writePlantReport(context, report, place))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                problem = "Couldn't make the PDF."
+            } finally {
+                sharing = false
+            }
         }
     }
 
@@ -145,16 +165,16 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
                 }
                 val choices = (fromPlantNet as? Answer.Got)?.value.orEmpty()
                 // Show Pl@ntNet's choices while Claude is still looking.
-                result = PlantResult(thumbnails, fromPlantNet, Answer.NotAsked, Answer.NotAsked)
+                result = PlantResult(thumbnails, jpegs, fromPlantNet, Answer.NotAsked, Answer.NotAsked)
                 result = if (choices.isEmpty()) {
-                    PlantResult(thumbnails, fromPlantNet, Answer.NotAsked, ask(claude) { it.identify(jpegs) })
+                    PlantResult(thumbnails, jpegs, fromPlantNet, Answer.NotAsked, ask(claude) { it.identify(jpegs) })
                 } else {
                     val pick = ask(claude) { service ->
                         service.pick(jpegs, choices.map { choice ->
                             PickChoice(choice.match.scientificName, choice.references.map { (_, photo) -> photo.toJpeg() })
                         })
                     }
-                    PlantResult(thumbnails, fromPlantNet, pick, Answer.NotAsked)
+                    PlantResult(thumbnails, jpegs, fromPlantNet, pick, Answer.NotAsked)
                 }
             } finally {
                 progress = null
@@ -220,6 +240,13 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodySmall
                 )
                 PlantCard(it)
+                Button(enabled = progress == null && !sharing, onClick = { shareReport(it) }) {
+                    Text(if (sharing) "Making PDF…" else "Share PDF report")
+                }
+                Text(
+                    "The report includes your photos and city, but never your keys.",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
             KeyService.entries.filter { it !in saved }.forEach { service ->
                 ApiKeyCard(service) { saveKey(service, it) }
@@ -354,7 +381,7 @@ private fun ChoiceItem(index: Int, choice: Choice, picked: Boolean) {
     }
 }
 
-private fun plantName(common: String?, scientific: String) =
+fun plantName(common: String?, scientific: String) =
     if (common == null || common.equals(scientific, ignoreCase = true)) scientific else "$common ($scientific)"
 
 @Composable

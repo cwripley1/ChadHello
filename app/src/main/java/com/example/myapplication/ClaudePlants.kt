@@ -12,7 +12,7 @@ import java.net.URL
 
 private const val MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 private const val API_VERSION = "2026-10-21"
-private const val MODEL = "claude-haiku-5-5"
+const val CLAUDE_MODEL = "claude-haiku-5-5"
 
 private const val PROMPT =
     "Identify the one main plant shown here. If there are several photos, they all show that same plant from different " +
@@ -103,7 +103,7 @@ private fun objectType(vararg properties: Pair<String, JSONObject>) = JSONObject
     .put("additionalProperties", false)
 
 private fun request(content: JSONArray, schema: JSONObject): String = JSONObject()
-    .put("model", MODEL)
+    .put("model", CLAUDE_MODEL)
     .put("max_tokens", 4096) // Includes the model's thinking.
     .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
     .put(
