@@ -9,13 +9,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
@@ -48,21 +50,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private const val MAX_PHOTOS = 10
 private const val PLANTNET_SITE = "https://my.plantnet.org/"
 
 private sealed interface Answer<out T> {
-    /** No key for this service, or it stopped working partway through. */
+    /** No key for this service. */
     data object NotAsked : Answer<Nothing>
-    data object Failed : Answer<Nothing>
+    data class Failed(val message: String) : Answer<Nothing>
     data class Got<T>(val value: T) : Answer<T>
 }
 
-private class PlantNetResult(val match: PlantNetMatch?, val reference: ImageBitmap?)
+private class Choice(val match: PlantNetMatch, val reference: ImageBitmap?)
 
-private class PhotoResult(
-    val photo: ImageBitmap,
-    val plantNet: Answer<PlantNetResult>,
+private class PlantResult(
+    val photos: List<ImageBitmap>,
+    val plantNet: Answer<List<Choice>>,
     val claude: Answer<List<PlantMatch>>
 )
 
@@ -74,8 +75,8 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
     var keys by remember { mutableStateOf<Map<KeyService, String>?>(null) }
     var place by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
-    var problems by remember { mutableStateOf(emptyList<String>()) }
-    var results by remember { mutableStateOf(emptyList<PhotoResult>()) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var result by remember { mutableStateOf<PlantResult?>(null) }
     var unreadable by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -87,7 +88,7 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
     }
 
     fun saveKey(service: KeyService, key: String) {
-        problems = emptyList()
+        problem = null
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { keyStore.save(service, key) }
@@ -95,54 +96,54 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                problems = listOf("This phone couldn't store the key securely.")
+                problem = "This phone couldn't store the key securely."
             }
         }
     }
 
     fun removeKey(service: KeyService) {
-        problems = emptyList()
+        problem = null
         scope.launch {
             withContext(Dispatchers.IO) { keyStore.clear(service) }
             keys = keys.orEmpty() - service
         }
     }
 
-    fun identify(photos: List<Uri>) {
-        var plantNet = keys?.get(KeyService.PLANTNET)?.let { PlantNet(it) }
+    /** Takes photos of one plant. */
+    fun identify(uris: List<Uri>) {
+        val plantNet = keys?.get(KeyService.PLANTNET)?.let { PlantNet(it) }
         val claudeKey = keys?.get(KeyService.CLAUDE)
-        results = emptyList()
-        problems = emptyList()
+        result = null
+        problem = null
         unreadable = 0
         place = null
-        progress = "Starting…"
+        progress = "Identifying…"
         scope.launch {
             try {
                 if (claudeKey != null) place = cityOrNull(context)
-                var claude = claudeKey?.let { ClaudePlants(it, place.orEmpty()) }
-                photos.forEachIndexed { index, uri ->
-                    if (plantNet == null && claude == null) return@forEachIndexed
-                    progress = "Photo ${index + 1} of ${photos.size}…"
-                    val photo = try {
+                val claude = claudeKey?.let { ClaudePlants(it, place.orEmpty()) }
+                val photos = uris.mapNotNull { uri ->
+                    try {
                         loadPhoto(context, uri)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         unreadable++
-                        return@forEachIndexed
+                        null
                     }
-                    results = results + coroutineScope {
-                        val fromPlantNet = async {
-                            ask(plantNet, onStop = { plantNet = null; problems = problems + it }) { service ->
-                                val match = service.identify(photo.jpeg)
-                                PlantNetResult(match, match?.reference?.let { loadReference(it) })
-                            }
+                }
+                if (photos.isEmpty()) return@launch
+                val jpegs = photos.map { it.jpeg }
+                result = coroutineScope {
+                    val fromPlantNet = async {
+                        ask(plantNet) { service ->
+                            service.identify(jpegs)
+                                .map { match -> match to async { match.reference?.let { loadReference(it) } } }
+                                .map { (match, reference) -> Choice(match, reference.await()) }
                         }
-                        val fromClaude = async {
-                            ask(claude, onStop = { claude = null; problems = problems + it }) { it.identify(photo.jpeg) }
-                        }
-                        PhotoResult(photo.thumbnail, fromPlantNet.await(), fromClaude.await())
                     }
+                    val fromClaude = async { ask(claude) { it.identify(jpegs) } }
+                    PlantResult(photos.map { it.thumbnail }, fromPlantNet.await(), fromClaude.await())
                 }
             } finally {
                 progress = null
@@ -151,9 +152,11 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
     }
 
     // The system picker shares only the chosen photos, so the app needs no photo permission.
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { photos ->
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS_PER_PLANT)
+    ) { photos ->
         // Some older pickers ignore the limit.
-        if (photos.isNotEmpty()) identify(photos.take(MAX_PHOTOS))
+        if (photos.isNotEmpty()) identify(photos.take(MAX_PHOTOS_PER_PLANT))
     }
 
     fun openPicker() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -171,8 +174,17 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
     ) {
         Text("Botany", style = MaterialTheme.typography.displayMedium)
         keys?.let { saved ->
-            if (saved.isEmpty()) Text("Choose photos and find out which plants are in them. Add one key, or both to compare.")
+            if (saved.isEmpty()) Text("Find out what a plant is from photos of it. Add one key, or both to compare.")
             else {
+                Text(
+                    "Take up to $MAX_PHOTOS_PER_PLANT photos of one plant, then choose them here:\n" +
+                        "1. The whole plant\n" +
+                        "2. A branch with leaves\n" +
+                        "3. The top of a leaf\n" +
+                        "4. The underside of a leaf\n" +
+                        "5. A flower or fruit, if it has any",
+                    Modifier.fillMaxWidth()
+                )
                 Button(
                     enabled = progress == null,
                     onClick = {
@@ -184,21 +196,20 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
                 Text(
                     "Sends the photos you choose, without their location, to " +
                         KeyService.entries.filter { it in saved }.joinToString(" and ") { it.label } +
-                        ". " + (if (KeyService.CLAUDE in saved) "Claude also gets your current city and state as a hint. " else "") +
-                        "For best results, use one close-up plant per photo.",
+                        ". " + if (KeyService.CLAUDE in saved) "Claude also gets your current city and state as a hint." else "",
                     style = MaterialTheme.typography.bodySmall
                 )
                 place?.let { Text("Location hint: $it", style = MaterialTheme.typography.bodySmall) }
             }
-            problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+            problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (unreadable > 0) Text("Photos that couldn't be opened: $unreadable", color = MaterialTheme.colorScheme.error)
-            if (results.isNotEmpty()) {
+            result?.let {
                 Text(
                     "Either one can be wrong. Don't eat or handle a plant based on this.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                PlantCard(it)
             }
-            results.forEach { PhotoCard(it) }
             KeyService.entries.filter { it !in saved }.forEach { service ->
                 ApiKeyCard(service) { saveKey(service, it) }
             }
@@ -225,58 +236,68 @@ private suspend fun cityOrNull(context: Context): String? = try {
     null
 }
 
-/** Asks one service about one photo. [onStop] gets the message when the service won't work for any photo. */
-private suspend fun <S : Any, T> ask(service: S?, onStop: (String) -> Unit, question: suspend (S) -> T): Answer<T> {
+private suspend fun <S : Any, T> ask(service: S?, question: suspend (S) -> T): Answer<T> {
     if (service == null) return Answer.NotAsked
     return try {
         Answer.Got(question(service))
     } catch (e: CancellationException) {
         throw e
     } catch (e: ServiceException) {
-        onStop(e.message.orEmpty())
-        Answer.Failed
+        Answer.Failed(e.message.orEmpty())
     } catch (_: Exception) {
-        Answer.Failed
+        Answer.Failed("No answer. Try again.")
     }
 }
 
 @Composable
-private fun PhotoCard(result: PhotoResult) {
-    val plantNet = (result.plantNet as? Answer.Got)?.value
+private fun PlantCard(result: PlantResult) {
+    val choices = (result.plantNet as? Answer.Got)?.value
     val claude = (result.claude as? Answer.Got)?.value
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CaptionedPhoto(result.photo, "Your photo", Modifier.weight(1f))
-                val reference = plantNet?.match?.reference
-                if (plantNet?.reference != null && reference != null) {
-                    CaptionedPhoto(plantNet.reference, "Reference: ${reference.credit}", Modifier.weight(1f))
-                }
+            Text(if (result.photos.size == 1) "Your photo" else "Your photos", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                result.photos.forEach { SquarePhoto(it, 160.dp) }
             }
             if (result.plantNet != Answer.NotAsked) {
                 Text("Pl@ntNet", style = MaterialTheme.typography.labelLarge)
-                val match = plantNet?.match
-                Text(
-                    when {
-                        plantNet == null -> "No answer for this photo."
-                        match == null -> "No plant found."
-                        else -> plantName(match.commonName, match.scientificName) + ", score ${(match.score * 100).roundToInt()}%"
-                    }
-                )
+                when {
+                    choices == null -> ProblemText(result.plantNet)
+                    choices.isEmpty() -> Text("No plant found.")
+                    else -> choices.forEachIndexed { index, choice -> ChoiceRow(index + 1, choice) }
+                }
             }
             if (result.claude != Answer.NotAsked) {
                 Text("Claude", style = MaterialTheme.typography.labelLarge)
                 when {
-                    claude == null -> Text("No answer for this photo.")
-                    claude.isEmpty() -> Text("No plants found.")
+                    claude == null -> ProblemText(result.claude)
+                    claude.isEmpty() -> Text("No plant recognized.")
                     else -> claude.forEach {
                         Text("${plantName(it.commonName, it.scientificName)}, ${it.confidence.label} confidence")
                     }
                 }
             }
-            val match = plantNet?.match
-            if (match != null && !claude.isNullOrEmpty()) {
-                Text(agreement(match, claude).label, color = MaterialTheme.colorScheme.primary)
+            agreementText(choices.orEmpty().map { it.match }, claude.orEmpty())?.let {
+                Text(it, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProblemText(answer: Answer<*>) =
+    Text((answer as? Answer.Failed)?.message.orEmpty(), color = MaterialTheme.colorScheme.error)
+
+/** One of Pl@ntNet's choices, with a photo of that species to compare. */
+@Composable
+private fun ChoiceRow(number: Int, choice: Choice) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (choice.reference != null) SquarePhoto(choice.reference, 120.dp)
+        Column(Modifier.weight(1f)) {
+            Text("$number. ${plantName(choice.match.commonName, choice.match.scientificName)}")
+            Text("Score ${(choice.match.score * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
+            if (choice.reference != null) {
+                Text("Photo: ${choice.match.reference?.credit.orEmpty()}", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -286,20 +307,14 @@ private fun plantName(common: String?, scientific: String) =
     if (common == null || common.equals(scientific, ignoreCase = true)) scientific else "$common ($scientific)"
 
 @Composable
-private fun CaptionedPhoto(photo: ImageBitmap, caption: String, modifier: Modifier) {
-    Column(modifier) {
-        Image(
-            bitmap = photo,
-            contentDescription = null, // The caption describes it.
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp))
-        )
-        Text(caption, style = MaterialTheme.typography.labelSmall)
-    }
-}
+private fun SquarePhoto(photo: ImageBitmap, size: Dp) = Image(
+    bitmap = photo,
+    contentDescription = null, // The text beside or above it describes it.
+    contentScale = ContentScale.Crop,
+    modifier = Modifier
+        .size(size)
+        .clip(RoundedCornerShape(8.dp))
+)
 
 /** Pl@ntNet's free plan asks for this sentence. */
 @Composable

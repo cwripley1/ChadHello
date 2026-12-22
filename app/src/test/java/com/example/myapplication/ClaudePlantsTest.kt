@@ -45,11 +45,12 @@ class ClaudePlantsTest {
     }
 
     @Test
-    fun sendsTheImageBeforeTheQuestion() {
-        val request = JSONObject(plantRequest("QUJD", ""))
+    fun sendsImagesBeforeTheQuestion() {
+        val request = JSONObject(plantRequest(listOf("QUJD", "REVG"), ""))
         val content = request.getJSONArray("messages").getJSONObject(0).getJSONArray("content")
         assertEquals("QUJD", content.getJSONObject(0).getJSONObject("source").getString("data"))
-        assertEquals("text", content.getJSONObject(1).getString("type"))
+        assertEquals("REVG", content.getJSONObject(1).getJSONObject("source").getString("data"))
+        assertTrue("one main plant" in content.getJSONObject(2).getString("text"))
         assertEquals("json_schema", request.getJSONObject("output_config").getJSONObject("format").getString("type"))
         assertFalse(request.has("temperature"))
     }

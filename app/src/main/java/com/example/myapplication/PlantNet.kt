@@ -13,30 +13,35 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
+private const val CHOICES = 3
+
+/** The most photos Pl@ntNet takes of one plant. */
+const val MAX_PHOTOS_PER_PLANT = 5
+
 // "all" lets Pl@ntNet pick the most relevant regional plant list.
 private const val IDENTIFY_URL =
-    "https://my-api.plantnet.org/v2/identify/all?include-related-images=true&nb-results=1&lang=en&api-key="
+    "https://my-api.plantnet.org/v2/identify/all?include-related-images=true&nb-results=$CHOICES&lang=en&api-key="
 private const val PHOTO_PREFIX = "https://bs.plantnet.org/"
 
-/** Asks Pl@ntNet for the one plant in a photo, using the user's own key. */
+/** Asks Pl@ntNet which plant one or more photos show, using the user's own key. */
 class PlantNet(private val apiKey: String) {
 
-    /** Null if Pl@ntNet sees no plant. */
-    suspend fun identify(jpeg: ByteArray): PlantNetMatch? = withContext(Dispatchers.IO) {
+    /** Takes photos of a single plant. Returns its best choices first, or none if it sees no plant. */
+    suspend fun identify(jpegs: List<ByteArray>): List<PlantNetMatch> = withContext(Dispatchers.IO) {
         val (status, reply) = try {
-            post(jpeg)
+            post(jpegs)
         } catch (_: IOException) {
             // Java's own message can include the address, which holds the key.
             throw ServiceException("Couldn't reach Pl@ntNet. Check your connection and try again.")
         }
         when (status) {
             200 -> parsePlantNet(reply)
-            404 -> null
+            404 -> emptyList()
             else -> throw ServiceException(plantNetErrorMessage(status))
         }
     }
 
-    private fun post(jpeg: ByteArray): Pair<Int, String> {
+    private fun post(jpegs: List<ByteArray>): Pair<Int, String> {
         val boundary = "chadhello-${UUID.randomUUID()}"
         val connection = URL(IDENTIFY_URL + apiKey).openConnection() as HttpURLConnection
         try {
@@ -46,7 +51,7 @@ class PlantNet(private val apiKey: String) {
             connection.doOutput = true
             connection.instanceFollowRedirects = false // Never pass the key along to another address.
             connection.setRequestProperty("content-type", "multipart/form-data; boundary=$boundary")
-            connection.outputStream.use { it.write(plantNetBody(jpeg, boundary)) }
+            connection.outputStream.use { it.write(plantNetBody(jpegs, boundary)) }
             val status = connection.responseCode
             val stream = if (status == 200) connection.inputStream else connection.errorStream
             return status to stream?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -56,31 +61,38 @@ class PlantNet(private val apiKey: String) {
     }
 }
 
-fun plantNetBody(jpeg: ByteArray, boundary: String): ByteArray = ByteArrayOutputStream().apply {
-    write("--$boundary\r\n".toByteArray())
-    write("Content-Disposition: form-data; name=\"images\"; filename=\"photo.jpg\"\r\n".toByteArray())
-    write("Content-Type: image/jpeg\r\n\r\n".toByteArray())
-    write(jpeg)
-    write("\r\n--$boundary--\r\n".toByteArray())
+fun plantNetBody(jpegs: List<ByteArray>, boundary: String): ByteArray = ByteArrayOutputStream().apply {
+    jpegs.forEachIndexed { index, jpeg ->
+        write("--$boundary\r\n".toByteArray())
+        write("Content-Disposition: form-data; name=\"images\"; filename=\"photo${index + 1}.jpg\"\r\n".toByteArray())
+        write("Content-Type: image/jpeg\r\n\r\n".toByteArray())
+        write(jpeg)
+        write("\r\n".toByteArray())
+    }
+    write("--$boundary--\r\n".toByteArray())
 }.toByteArray()
 
-fun parsePlantNet(reply: String): PlantNetMatch? {
+fun parsePlantNet(reply: String): List<PlantNetMatch> {
     try {
-        val top = JSONObject(reply).getJSONArray("results").optJSONObject(0) ?: return null
-        val species = top.getJSONObject("species")
-        val photo = top.optJSONArray("images")?.optJSONObject(0)
-        val url = photo?.optJSONObject("url")?.optString("m").orEmpty()
-        val author = photo?.optString("author").orEmpty().ifBlank { "Unknown photographer" }
-        val license = photo?.optString("license").orEmpty().replace("cc-by-sa", "CC BY-SA").ifBlank { "license not given" }
-        return PlantNetMatch(
-            commonName = species.optJSONArray("commonNames")?.optString(0)?.takeIf { it.isNotBlank() },
-            scientificName = species.getString("scientificNameWithoutAuthor"),
-            score = top.getDouble("score"),
-            reference = if (url.startsWith(PHOTO_PREFIX)) ReferencePhoto(url, "$author / Pl@ntNet, $license") else null
-        )
+        val results = JSONObject(reply).getJSONArray("results")
+        return (0 until results.length()).map { parseChoice(results.getJSONObject(it)) }.take(CHOICES)
     } catch (_: JSONException) {
         throw IOException("Unexpected answer")
     }
+}
+
+private fun parseChoice(choice: JSONObject): PlantNetMatch {
+    val species = choice.getJSONObject("species")
+    val photo = choice.optJSONArray("images")?.optJSONObject(0)
+    val url = photo?.optJSONObject("url")?.optString("m").orEmpty()
+    val author = photo?.optString("author").orEmpty().ifBlank { "Unknown photographer" }
+    val license = photo?.optString("license").orEmpty().replace("cc-by-sa", "CC BY-SA").ifBlank { "license not given" }
+    return PlantNetMatch(
+        commonName = species.optJSONArray("commonNames")?.optString(0)?.takeIf { it.isNotBlank() },
+        scientificName = species.getString("scientificNameWithoutAuthor"),
+        score = choice.getDouble("score"),
+        reference = if (url.startsWith(PHOTO_PREFIX)) ReferencePhoto(url, "$author / Pl@ntNet, $license") else null
+    )
 }
 
 fun plantNetErrorMessage(status: Int): String = when (status) {

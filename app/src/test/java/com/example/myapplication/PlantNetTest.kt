@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
@@ -13,27 +14,31 @@ class PlantNetTest {
         "images":[{"author":"Ana","license":"cc-by-sa","url":{"o":"x","m":"$photo","s":"y"}}]}]}"""
 
     @Test
-    fun readsTheTopMatch() = assertEquals(
-        PlantNetMatch(
-            "Saguaro", "Carnegiea gigantea", 0.91,
-            ReferencePhoto("https://bs.plantnet.org/image/m/abc", "Ana / Pl@ntNet, CC BY-SA")
+    fun readsChoices() = assertEquals(
+        listOf(
+            PlantNetMatch(
+                "Saguaro", "Carnegiea gigantea", 0.91,
+                ReferencePhoto("https://bs.plantnet.org/image/m/abc", "Ana / Pl@ntNet, CC BY-SA")
+            )
         ),
         parsePlantNet(reply())
     )
 
     @Test
     fun copesWithMissingParts() {
-        assertNull(parsePlantNet(reply(names = ""))?.commonName)
-        assertNull(parsePlantNet(reply(photo = "https://example.com/a.jpg"))?.reference)
-        assertNull(parsePlantNet("""{"results":[]}"""))
+        assertNull(parsePlantNet(reply(names = "")).single().commonName)
+        assertNull(parsePlantNet(reply(photo = "https://example.com/a.jpg")).single().reference)
+        assertTrue(parsePlantNet("""{"results":[]}""").isEmpty())
         assertThrows(IOException::class.java) { parsePlantNet("<html>") }
     }
 
     @Test
-    fun wrapsThePhotoForUpload() = assertEquals(
-        "--b\r\nContent-Disposition: form-data; name=\"images\"; filename=\"photo.jpg\"\r\n" +
-            "Content-Type: image/jpeg\r\n\r\nJPEG\r\n--b--\r\n",
-        String(plantNetBody("JPEG".toByteArray(), "b"))
+    fun wrapsPhotosForUpload() = assertEquals(
+        "--b\r\nContent-Disposition: form-data; name=\"images\"; filename=\"photo1.jpg\"\r\n" +
+            "Content-Type: image/jpeg\r\n\r\nONE\r\n" +
+            "--b\r\nContent-Disposition: form-data; name=\"images\"; filename=\"photo2.jpg\"\r\n" +
+            "Content-Type: image/jpeg\r\n\r\nTWO\r\n--b--\r\n",
+        String(plantNetBody(listOf("ONE".toByteArray(), "TWO".toByteArray()), "b"))
     )
 
     @Test

@@ -15,14 +15,17 @@ private const val API_VERSION = "2026-10-21"
 private const val MODEL = "claude-haiku-5-5"
 
 private const val PROMPT =
-    "List each different living plant you can recognize in this photo. Name the species when you're confident, " +
-        "and otherwise just the genus or family. Don't guess a species to seem precise. Use \"low\" confidence when " +
-        "similar plants are easy to confuse with it. Return an empty list if there are no plants you can recognize."
+    "Identify the one main plant shown here. If there are several photos, they all show that same plant from different " +
+        "distances or angles. Ignore other plants in the background. Use details from every photo, such as the overall " +
+        "shape, how leaves attach to the branch, both sides of the leaf, flowers and fruit. Name the species when " +
+        "you're confident, and otherwise just the genus or family. Don't guess a species to seem precise. Use \"low\" " +
+        "confidence when similar plants are easy to confuse with it. Return a list with that one plant, or an empty " +
+        "list if you can't recognize it."
 
-/** Asks Claude for every plant in a photo, on the account the key belongs to. [place] is where the phone is now, or blank. */
+/** Asks Claude which plant one or more photos show, on the account the key belongs to. [place] is where the phone is now, or blank. */
 class ClaudePlants(private val apiKey: String, private val place: String) {
-    suspend fun identify(jpeg: ByteArray): List<PlantMatch> = withContext(Dispatchers.IO) {
-        val body = plantRequest(Base64.encodeToString(jpeg, Base64.NO_WRAP), place)
+    suspend fun identify(jpegs: List<ByteArray>): List<PlantMatch> = withContext(Dispatchers.IO) {
+        val body = plantRequest(jpegs.map { Base64.encodeToString(it, Base64.NO_WRAP) }, place)
         val (status, reply) = try {
             post(body)
         } catch (_: IOException) {
@@ -60,7 +63,7 @@ fun plantPrompt(place: String): String {
         "plants from elsewhere."
 }
 
-fun plantRequest(jpegBase64: String, place: String): String {
+fun plantRequest(jpegsBase64: List<String>, place: String): String {
     fun text() = JSONObject().put("type", "string")
     val plant = JSONObject()
         .put("type", "object")
@@ -77,10 +80,12 @@ fun plantRequest(jpegBase64: String, place: String): String {
         .put("properties", JSONObject().put("plants", JSONObject().put("type", "array").put("items", plant)))
         .put("required", JSONArray(listOf("plants")))
         .put("additionalProperties", false)
-    val image = JSONObject().put("type", "image").put(
-        "source", JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", jpegBase64)
-    )
-    val content = JSONArray().put(image).put(JSONObject().put("type", "text").put("text", plantPrompt(place)))
+    val content = JSONArray()
+    for (data in jpegsBase64) {
+        val source = JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", data)
+        content.put(JSONObject().put("type", "image").put("source", source))
+    }
+    content.put(JSONObject().put("type", "text").put("text", plantPrompt(place)))
     return JSONObject()
         .put("model", MODEL)
         .put("max_tokens", 4096) // Includes the model's thinking.

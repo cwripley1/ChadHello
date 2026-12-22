@@ -16,7 +16,7 @@ The app checks for a new version when it opens. Tap **Update** when one appears.
 
 ## Botany
 
-Choose photos and compare two answers about the plants in them. [Pl@ntNet](https://my.plantnet.org) names the main plant and shows a reference photo, and Claude lists every plant it sees. You can use either one alone.
+Choose up to 5 photos of one plant and compare two answers about what it is. [Pl@ntNet](https://my.plantnet.org) gives its top 3 matches with reference photos, and Claude gives its own answer. The whole plant, a branch with leaves, both sides of a leaf, and any flower or fruit work best together. You can use either one alone.
 
 Each needs your own key: a free [Pl@ntNet key](https://my.plantnet.org/settings/api-key), or a [Claude API key](https://platform.claude.com/settings/keys) billed to your API account. The app keeps keys encrypted on your phone and sends each one only to its own service, along with the photos you choose, without their location. If you allow location, Claude also gets your current city and state as a hint. Both can be wrong, so don't eat or handle a plant based on their answers.
 
