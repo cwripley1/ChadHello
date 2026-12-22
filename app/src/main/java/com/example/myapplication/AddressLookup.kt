@@ -1,16 +1,19 @@
 package com.example.myapplication
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.location.Address
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.RequiresPermission
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationListenerCompat
 import androidx.core.location.LocationManagerCompat
-import androidx.core.os.CancellationSignal
+import androidx.core.location.LocationRequestCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -26,7 +29,7 @@ import kotlin.math.cos
 private const val PARCEL_QUERY_URL =
     "https://maps.phoenix.gov/pub/rest/services/Public/COUNTY_PARCELS/MapServer/3/query"
 
-/** Returns null if the phone can't get a fix in time. */
+/** A fresh, high-accuracy fix, or null if the phone can't get one in time. */
 @RequiresPermission(Manifest.permission.ACCESS_FINE_LOCATION)
 suspend fun currentLocation(context: Context): Location? {
     val manager = context.getSystemService(LocationManager::class.java)
@@ -34,13 +37,26 @@ suspend fun currentLocation(context: Context): Location? {
     val provider = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         manager.hasProvider(LocationManager.FUSED_PROVIDER)
     ) LocationManager.FUSED_PROVIDER else LocationManager.GPS_PROVIDER
+    // The default quality saves power and may skip GPS, which is too coarse to pick out one house.
+    val request = LocationRequestCompat.Builder(1_000)
+        .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
+        .build()
+    // getCurrentLocation can return a fix up to 30 seconds old, which could be a house or two back.
+    val oldestAllowed = SystemClock.elapsedRealtimeNanos() - 2_000_000_000
     return withTimeoutOrNull(20_000) {
         suspendCancellableCoroutine { continuation ->
-            val signal = CancellationSignal()
-            continuation.invokeOnCancellation { signal.cancel() }
-            LocationManagerCompat.getCurrentLocation(
-                manager, provider, signal, ContextCompat.getMainExecutor(context)
-            ) { location: Location? -> if (continuation.isActive) continuation.resume(location) }
+            val listener = object : LocationListenerCompat {
+                @SuppressLint("MissingPermission") // Only registered once this function has the permission.
+                override fun onLocationChanged(location: Location) {
+                    if (location.elapsedRealtimeNanos < oldestAllowed || !continuation.isActive) return
+                    LocationManagerCompat.removeUpdates(manager, this)
+                    continuation.resume(location)
+                }
+            }
+            continuation.invokeOnCancellation { LocationManagerCompat.removeUpdates(manager, listener) }
+            LocationManagerCompat.requestLocationUpdates(
+                manager, provider, request, ContextCompat.getMainExecutor(context), listener
+            )
         }
     }
 }
