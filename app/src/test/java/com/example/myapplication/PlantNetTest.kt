@@ -11,14 +11,14 @@ import java.io.IOException
 class PlantNetTest {
     private fun reply(names: String = "\"Saguaro\"", photo: String = "https://bs.plantnet.org/image/m/abc") =
         """{"results":[{"score":0.91,"species":{"scientificNameWithoutAuthor":"Carnegiea gigantea","commonNames":[$names]},
-        "images":[{"author":"Ana","license":"cc-by-sa","url":{"o":"x","m":"$photo","s":"y"}}]}]}"""
+        "images":[{"organ":"leaf","author":"Ana","license":"cc-by-sa","url":{"o":"x","m":"$photo","s":"y"}}]}]}"""
 
     @Test
     fun readsChoices() = assertEquals(
         listOf(
             PlantNetMatch(
                 "Saguaro", "Carnegiea gigantea", 0.91,
-                ReferencePhoto("https://bs.plantnet.org/image/m/abc", "Ana / Pl@ntNet, CC BY-SA")
+                listOf(ReferencePhoto("https://bs.plantnet.org/image/m/abc", "Ana / Pl@ntNet, CC BY-SA", "leaf"))
             )
         ),
         parsePlantNet(reply())
@@ -27,7 +27,7 @@ class PlantNetTest {
     @Test
     fun copesWithMissingParts() {
         assertNull(parsePlantNet(reply(names = "")).single().commonName)
-        assertNull(parsePlantNet(reply(photo = "https://example.com/a.jpg")).single().reference)
+        assertTrue(parsePlantNet(reply(photo = "https://example.com/a.jpg")).single().references.isEmpty())
         assertTrue(parsePlantNet("""{"results":[]}""").isEmpty())
         assertThrows(IOException::class.java) { parsePlantNet("<html>") }
     }

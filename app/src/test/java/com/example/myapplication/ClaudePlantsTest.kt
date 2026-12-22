@@ -79,4 +79,29 @@ class ClaudePlantsTest {
         assertFalse("near" in plantPrompt("  "))
         assertTrue("taken near Flagstaff, Arizona. Use that only as a hint" in plantPrompt(" Flagstaff,\nArizona "))
     }
+
+    @Test
+    fun asksClaudeToPick() {
+        val request = JSONObject(
+            pickRequest(listOf("MINE"), listOf("Bauhinia purpurea" to listOf("REF1"), "Bauhinia variegata" to emptyList()), "")
+        )
+        val content = request.getJSONArray("messages").getJSONObject(0).getJSONArray("content")
+        val parts = (0 until content.length()).map { content.getJSONObject(it) }
+            .map { it.optJSONObject("source")?.getString("data") ?: it.getString("text").take(28) }
+        assertEquals(
+            listOf("The user's photos, all of the", "MINE", "Choice 1: Bauhinia purpurea.", "REF1", "Choice 2: Bauhinia variegata"),
+            parts.dropLast(1).map { if (it.startsWith("The user")) "The user's photos, all of the" else it }
+        )
+        val schema = request.getJSONObject("output_config").getJSONObject("format").getJSONObject("schema")
+        assertEquals("[0,1,2]", schema.getJSONObject("properties").getJSONObject("choice").getJSONArray("enum").toString())
+    }
+
+    @Test
+    fun readsThePick() {
+        fun pick(choice: Int) = reply("""{"choice":$choice,"confidence":"medium","reason":" Narrow petals. ","next_photo":""}""")
+        assertEquals(ClaudePick(1, Confidence.MEDIUM, "Narrow petals.", ""), parsePick(pick(2), 3))
+        assertNull(parsePick(pick(0), 3).choice)
+        assertThrows(IOException::class.java) { parsePick(pick(4), 3) }
+        assertThrows(IOException::class.java) { parsePick(reply("{}"), 3) }
+    }
 }

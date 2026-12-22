@@ -46,11 +46,12 @@ When the phone isn't reachable, use the emulator on this PC. Start it in the bac
 
 ## Botany
 
-Compares two services on photos picked with Android's photo picker, which needs no permission. Up to 5 photos of one plant go to each service in one request. Pl@ntNet (`PlantNet.kt`) gives its top 3 species with reference photos. Claude Haiku 5.5 (`ClaudePlants.kt`) names the same plant on its own. Either works alone. There is no agent and no server.
+Compares two services on photos picked with Android's photo picker, which needs no permission. Up to 5 photos of one plant go to each service in one request. Pl@ntNet (`PlantNet.kt`) gives its top 3 species with reference photos. Claude Haiku 5.5 (`ClaudePlants.kt`) then compares the photos with those and picks one, or none. It isn't told the scores, so it judges the photos. Without Pl@ntNet's choices, Claude names the plant on its own. Either works alone. There is no agent and no server.
 
 - Each user enters their own keys. `ApiKeyStore.kt` keeps them encrypted on the phone, and the rules in `res/xml` leave them out of backups. Keep those rules matched to the preference file's name, `claude_key`, which holds both.
 - Never put an API key in the app, the tests or this public repo, and never log one or show one in an error. Pl@ntNet's key goes in the web address, so never show or log its address or Java's network error messages either.
 - `PhotoLoader.kt` re-saves each photo at up to 1280 pixels, which also strips its location. Send that copy, never the original.
+- Pl@ntNet lists reference photos most like the user's first, which are often leaves. `pickReferences` prefers a whole plant and a flower.
 - Always show a Pl@ntNet reference photo's credit with it. Pl@ntNet's free plan also asks apps to show its credit sentence and logo.
 - Claude also gets the phone's current city and state as a hint, from `currentCity` in `AddressLookup.kt`. Never send it anything more exact. Botany must still work when location is off or refused.
 - Haiku 5.5 rejects `temperature`, `top_p` and `top_k`, and `max_tokens` includes its thinking.
