@@ -51,13 +51,13 @@ jobs:
         run: |
           export KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
           ./gradlew assembleRelease --no-configuration-cache
-          cp app/build/outputs/apk/release/app-release.apk "ChadHello-1.0.$VERSION_CODE.apk"
+          cp app/build/outputs/apk/release/app-release.apk ChadHello.apk
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.$VERSION_CODE" "ChadHello-1.0.$VERSION_CODE.apk" \
+          gh release create "v1.0.$VERSION_CODE" ChadHello.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "ChadHello 1.0.$VERSION_CODE" --generate-notes
 

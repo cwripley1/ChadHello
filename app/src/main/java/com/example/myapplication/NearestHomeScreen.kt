@@ -105,6 +105,7 @@ fun NearestHomeScreen(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Greeting(name = "Chad")
+        UpdateCard()
         Button(
             enabled = !searching,
             onClick = {

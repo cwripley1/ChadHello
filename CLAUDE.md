@@ -63,9 +63,12 @@ Where the zones don't cover a home, `NearbySchools.kt` shows the nearest public 
 
 ## Releases
 
-Every push to `main`, except one that only changes Markdown files, runs `.github/workflows/release.yml`: unit tests, a signed release build, then a GitHub Release with the APK. The phone gets it through Obtainium. The version code is the workflow run number.
+Every push to `main`, except one that only changes Markdown files, runs `.github/workflows/release.yml`: unit tests, a signed release build, then a GitHub Release with the APK. The phone gets it through Obtainium or the app's own Update button. The version code is the workflow run number.
+
+`AppUpdate.kt` checks the latest GitHub release at launch, and `UpdateCard.kt` shows the button. Only the released app checks; debug and staging builds have other app IDs.
 
 - Push to `main` only when Chad asks, because it ships to the phone.
 - Before every push, check the release build on the phone: run `.\gradlew.bat installStaging`, launch `io.github.cwripley1.chadhello.staging/com.example.myapplication.MainActivity`, confirm `adb shell pidof io.github.cwripley1.chadhello.staging` prints a process ID, then uninstall it. Compiling is not enough: 1.0.3 built fine but crashed at launch because of code shrinking.
+- Keep the APK named `ChadHello.apk` and the tags `v1.0.<version code>`. The README's download link and the updater in already installed apps depend on both.
 - Signing uses the repository secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`; the key alias is `chadhello`. Never commit the key.
 - Don't change the signing key or `applicationId`: either one breaks updates to the installed app. Don't rename the workflow file, since that restarts run numbers and Android rejects lower version codes.
