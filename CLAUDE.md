@@ -64,6 +64,8 @@ Compares two services on photos picked with Android's photo picker, which needs 
 
 - `AddressLookupTest` (on-phone) calls the live services with an arbitrary point. Never put Chad's real location or home search data in this public repo.
 
+`AddressSearch.kt` shows the same card for a pasted address. Android's Geocoder finds it, then the parcel map supplies the exact lot if it has that house. It shows nothing when Android finds only the street or city, because the schools could be wrong.
+
 ## School zones
 
 Tapping a card in either tab expands it to show its 2027-28 Kyrene elementary and middle schools and its Tempe Union high school, looked up offline by `SchoolZones.kt` from the middle of the lot, or from the Geocoder's own point in the Android address tab.

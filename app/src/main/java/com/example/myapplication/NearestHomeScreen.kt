@@ -106,6 +106,8 @@ fun NearestHomeScreen(modifier: Modifier = Modifier) {
     ) {
         Greeting(name = "Chad")
         UpdateCard()
+        AddressSearch()
+        HorizontalDivider()
         Button(
             enabled = !searching,
             onClick = {
@@ -197,11 +199,12 @@ private fun HomeCard(nearby: NearbyHome, expanded: Boolean, onClick: () -> Unit)
     )
 }
 
+/** An address that expands to show its schools and [links]. A null [distanceMeters] leaves the distance out. */
 @Composable
-private fun AddressCard(
+fun AddressCard(
     street: String,
     area: String,
-    distanceMeters: Double,
+    distanceMeters: Double?,
     schools: List<HomeSchool>,
     links: List<Pair<String, String>>,
     expanded: Boolean,
@@ -224,7 +227,7 @@ private fun AddressCard(
                     Text(street, style = MaterialTheme.typography.titleMedium)
                     if (area.isNotEmpty()) Text(area, style = MaterialTheme.typography.bodyMedium)
                 }
-                Text(
+                if (distanceMeters != null) Text(
                     if (distanceMeters == 0.0) "You're here" else "${feet(distanceMeters)} away",
                     style = MaterialTheme.typography.labelLarge
                 )
@@ -329,15 +332,7 @@ private suspend fun findAddresses(context: Context): Results? {
     val location = currentLocation(context) ?: return null
     val point = GeoPoint(location.latitude, location.longitude)
     return coroutineScope {
-        val finder = async {
-            attempt {
-                SchoolFinder(
-                    SchoolZones.parse(readAsset(context, "school_zones.txt")),
-                    parseRatings(readAsset(context, "school_ratings.csv")),
-                    parseSchoolLocations(readAsset(context, "school_locations.csv"))
-                )
-            }
-        }
+        val finder = async { attempt { loadSchoolFinder(context) } }
         val homes = async {
             attempt {
                 nearestHomes(point).map { NearbyHome(it, finder.await().getOrThrow().schoolsFor(it.center)) }
@@ -353,6 +348,12 @@ private suspend fun findAddresses(context: Context): Results? {
         Results(location.accuracy, homes.await(), address.await())
     }
 }
+
+suspend fun loadSchoolFinder(context: Context) = SchoolFinder(
+    SchoolZones.parse(readAsset(context, "school_zones.txt")),
+    parseRatings(readAsset(context, "school_ratings.csv")),
+    parseSchoolLocations(readAsset(context, "school_locations.csv"))
+)
 
 private suspend fun readAsset(context: Context, name: String): String = withContext(Dispatchers.IO) {
     context.assets.open(name).bufferedReader().use { it.readText() }
