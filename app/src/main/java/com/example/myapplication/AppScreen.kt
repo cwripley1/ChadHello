@@ -1,0 +1,47 @@
+package com.example.myapplication
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlinx.coroutines.launch
+
+private enum class Section(val label: String, val icon: String) { HOMES("Homes", "🏠"), BOTANY("Botany", "🌵") }
+
+@Composable
+fun AppScreen() {
+    val pager = rememberPagerState { Section.entries.size }
+    val scope = rememberCoroutineScope()
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        bottomBar = {
+            NavigationBar {
+                Section.entries.forEachIndexed { index, section ->
+                    NavigationBarItem(
+                        selected = pager.currentPage == index,
+                        onClick = { scope.launch { pager.animateScrollToPage(index) } },
+                        // The label already names the section, so screen readers skip the icon.
+                        icon = { Text(section.icon, Modifier.clearAndSetSemantics {}) },
+                        label = { Text(section.label) }
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        // Keeps the other section loaded, so switching doesn't lose its results.
+        HorizontalPager(pager, Modifier.padding(innerPadding), beyondViewportPageCount = 1) { page ->
+            when (Section.entries[page]) {
+                Section.HOMES -> NearestHomeScreen()
+                Section.BOTANY -> BotanyScreen()
+            }
+        }
+    }
+}

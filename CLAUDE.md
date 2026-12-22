@@ -40,6 +40,18 @@ When the phone isn't reachable, use the emulator on this PC. Start it in the bac
 - Set a fake location with `adb -s emulator-5580 emu geo fix <longitude> <latitude>`, and repeat it after tapping the button, because the app waits for a fresh fix. `-112.03 33.31` is the usual test point.
 - Opening the staging build here also counts as the release check before a push. Real GPS still needs the phone.
 
+## Sections
+
+`AppScreen.kt` holds the bottom bar and a pager with two sections: Homes (`NearestHomeScreen.kt`) and Botany (`BotanyScreen.kt`).
+
+## Botany
+
+Lists the plants in photos picked with Android's photo picker, which needs no permission. It is a skeleton: `samplePlantIdentifier` in `Botany.kt` returns made-up plants, and the screen says so.
+
+- To add the vision model, write another `PlantIdentifier` and pass it to `BotanyScreen`. Then remove the "Preview" and "Sample plants" wording, and say where photos are sent.
+- Never put a model API key in the app or this public repo: anyone can pull one out of an APK. Call the model through a small server that holds the key.
+- `PhotoLoader.kt` re-saves each photo at up to 1024 pixels, which also strips its location. Send that copy, never the original.
+
 ## Nearest home
 
 `NearestHomeScreen.kt` has a toggle between two address sources: the City of Phoenix parcel map (single-family lots, free, no key) and Android's Geocoder. `AddressLookup.kt` holds the lookups and `Homes.kt` the parsing and distance math.
