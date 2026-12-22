@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresPermission
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,10 +15,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,22 +32,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
-private data class NearbyHome(val home: Home, val schools: Schools?)
+private data class RatedSchool(val level: String, val school: AssignedSchool?, val rating: Int?)
+
+/** Null schools means the home is outside the area the zones cover. */
+private data class NearbyHome(val home: Home, val schools: List<RatedSchool>?)
 
 private data class Results(
     val accuracyMeters: Float,
@@ -108,66 +122,140 @@ fun NearestHomeScreen(modifier: Modifier = Modifier) {
     }
 }
 
+private enum class Source(val label: String) { PARCEL_MAP("Parcel map"), ANDROID("Android address") }
+
 @Composable
 private fun ResultsList(results: Results) {
+    var source by rememberSaveable { mutableStateOf(Source.PARCEL_MAP) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Location accurate to about ${feet(results.accuracyMeters.toDouble())}")
-
-        Text("Phoenix parcel map", style = MaterialTheme.typography.titleLarge)
-        results.homes.fold(
-            onSuccess = { homes ->
-                if (homes.isEmpty()) Text("No single-family homes found nearby. This map may not cover areas outside Phoenix.")
-                homes.forEach { HomeCard(it) }
-                if (homes.any { it.schools != null }) Text(
-                    "School zones are for 2027-28, read from Kyrene and Tempe Union maps. Confirm with the district before relying on them.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            },
-            onFailure = { Text("Couldn't reach the parcel map: ${it.message}") }
-        )
-
-        Text("Android address", style = MaterialTheme.typography.titleLarge)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            Source.entries.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = source == option,
+                    onClick = { source = option },
+                    shape = SegmentedButtonDefaults.itemShape(index, Source.entries.size)
+                ) { Text(option.label) }
+            }
+        }
         Text(
-            results.androidAddress.fold(
-                onSuccess = { it ?: "No address found." },
-                onFailure = { "Couldn't look up the address: ${it.message}" }
-            )
+            "Location accurate to about ${feet(results.accuracyMeters.toDouble())}",
+            style = MaterialTheme.typography.bodySmall
+        )
+        when (source) {
+            Source.PARCEL_MAP -> ParcelMapResults(results)
+            Source.ANDROID -> Card(Modifier.fillMaxWidth()) {
+                Text(
+                    results.androidAddress.fold(
+                        onSuccess = { it ?: "No address found." },
+                        onFailure = { "Couldn't look up the address: ${it.message}" }
+                    ),
+                    Modifier.padding(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParcelMapResults(results: Results) {
+    var expandedApn by remember(results) { mutableStateOf<String?>(null) }
+    results.homes.fold(
+        onSuccess = { homes ->
+            if (homes.isEmpty()) Text("No single-family homes found nearby. This map may not cover areas outside Phoenix.")
+            homes.forEach { nearby ->
+                val apn = nearby.home.apn
+                HomeCard(nearby, expanded = apn == expandedApn) { expandedApn = if (apn == expandedApn) null else apn }
+            }
+        },
+        onFailure = { Text("Couldn't reach the parcel map: ${it.message}") }
+    )
+}
+
+@Composable
+private fun HomeCard(nearby: NearbyHome, expanded: Boolean, onClick: () -> Unit) {
+    val home = nearby.home
+    val uriHandler = LocalUriHandler.current
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+    ) {
+        Column(
+            Modifier
+                .animateContentSize()
+                .padding(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(home.street, style = MaterialTheme.typography.titleMedium)
+                    Text("${home.city}, AZ ${home.zip}", style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(
+                    if (home.distanceMeters == 0.0) "You're here" else "${feet(home.distanceMeters)} away",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+            if (expanded) {
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                SchoolList(nearby.schools)
+                Row {
+                    TextButton(onClick = { uriHandler.openUri(home.zillowUrl) }) { Text("Zillow") }
+                    TextButton(onClick = { uriHandler.openUri(home.countyUrl) }) { Text("County record") }
+                }
+            } else {
+                Text(
+                    "Show schools",
+                    Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SchoolList(schools: List<RatedSchool>?) {
+    if (schools == null) {
+        Text("Schools: outside the area this app covers")
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        schools.forEach { (level, school, rating) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(level, style = MaterialTheme.typography.labelMedium)
+                    Text(school?.name ?: "Not covered here")
+                    school?.note?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                if (school != null) ScoreBadge(rating)
+            }
+        }
+        Text(
+            "2027-28 zones from Kyrene and Tempe Union maps; confirm with the district. " +
+                "Scores: GreatSchools, Nov 2026.",
+            style = MaterialTheme.typography.bodySmall
         )
     }
 }
 
 @Composable
-private fun HomeCard(nearby: NearbyHome) {
-    val (home, schools) = nearby
-    val uriHandler = LocalUriHandler.current
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(home.street, style = MaterialTheme.typography.titleMedium)
-            Text("${home.city}, AZ ${home.zip}")
-            Text(if (home.distanceMeters == 0.0) "You're on this lot" else "${feet(home.distanceMeters)} away")
-            SchoolList(schools)
-            Row {
-                TextButton(onClick = { uriHandler.openUri(home.zillowUrl) }) { Text("Zillow") }
-                TextButton(onClick = { uriHandler.openUri(home.countyUrl) }) { Text("County record") }
-            }
-        }
+private fun ScoreBadge(rating: Int?) {
+    val (background, text) = when (rating?.let(::scoreLevel)) {
+        ScoreLevel.HIGH -> Color(0xFF2E7D32) to Color.White
+        ScoreLevel.MEDIUM -> Color(0xFFFFA726) to Color.Black
+        ScoreLevel.LOW -> Color(0xFFC62828) to Color.White
+        null -> MaterialTheme.colorScheme.outlineVariant to MaterialTheme.colorScheme.onSurface
     }
-}
-
-@Composable
-private fun SchoolList(schools: Schools?) {
-    Column(Modifier.padding(top = 8.dp)) {
-        if (schools == null) {
-            Text("Schools: outside the area this app covers")
-            return@Column
-        }
-        listOf("Elementary" to schools.elementary, "Middle" to schools.middle, "High" to schools.high)
-            .forEach { (level, school) ->
-                Text("$level: ${school?.name ?: "not covered here"}")
-                school?.note?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
-            }
+    Surface(Modifier.padding(start = 12.dp), shape = RoundedCornerShape(8.dp), color = background, contentColor = text) {
+        Text(
+            rating?.let { "$it/10" } ?: "No score",
+            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelLarge
+        )
     }
 }
 
@@ -181,8 +269,15 @@ private suspend fun findAddresses(context: Context): Results? {
     return coroutineScope {
         val homes = async {
             attempt {
-                val zones = loadSchoolZones(context)
-                nearestHomes(point).map { NearbyHome(it, zones.schoolsAt(it.center)) }
+                val zones = SchoolZones.parse(readAsset(context, "school_zones.txt"))
+                val ratings = parseRatings(readAsset(context, "school_ratings.csv"))
+                nearestHomes(point).map { home ->
+                    val schools = zones.schoolsAt(home.center)?.let {
+                        listOf("Elementary" to it.elementary, "Middle" to it.middle, "High" to it.high)
+                            .map { (level, school) -> RatedSchool(level, school, ratings[school?.name]) }
+                    }
+                    NearbyHome(home, schools)
+                }
             }
         }
         val address = async { attempt { geocoderAddress(context, point) } }
@@ -190,8 +285,8 @@ private suspend fun findAddresses(context: Context): Results? {
     }
 }
 
-private suspend fun loadSchoolZones(context: Context): SchoolZones = withContext(Dispatchers.IO) {
-    SchoolZones.parse(context.assets.open("school_zones.txt").bufferedReader().use { it.readText() })
+private suspend fun readAsset(context: Context, name: String): String = withContext(Dispatchers.IO) {
+    context.assets.open(name).bufferedReader().use { it.readText() }
 }
 
 private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
