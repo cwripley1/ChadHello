@@ -21,4 +21,13 @@ class BotanyTest {
         assertEquals(300 to 200, fit(300, 200, 1024))
         assertEquals(256 to 1, fit(10000, 5, 256))
     }
+
+    @Test
+    fun leadsWithTheEverydayName() {
+        fun pick(name: String) = ClaudePick(0, name, Confidence.HIGH, "", "")
+        fun match(name: String?) = PlantNetMatch(name, "Bauhinia purpurea", 0.5, emptyList())
+        assertEquals("Purple orchid tree", headline(pick("purple orchid tree"), match("Butterfly tree")))
+        assertEquals("Butterfly tree", headline(pick(""), match("Butterfly tree")))
+        assertEquals("Bauhinia purpurea", headline(pick(""), match(null)))
+    }
 }

@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
@@ -345,9 +346,12 @@ private fun PickSummary(pick: ClaudePick, choices: List<Choice>) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SectionTitle("Claude's pick, ${pick.confidence.label} confidence")
         Text(
-            match?.let { plantName(it.commonName, it.scientificName) } ?: "None of Pl@ntNet's matches",
-            style = MaterialTheme.typography.titleLarge
+            match?.let { headline(pick, it) } ?: "None of Pl@ntNet's matches",
+            style = MaterialTheme.typography.headlineSmall
         )
+        if (match != null) {
+            Text(match.scientificName, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic)
+        }
         if (pick.reason.isNotEmpty()) Text(pick.reason)
         if (pick.nextPhoto.isNotEmpty()) {
             Text("To be more sure: ${pick.nextPhoto}", style = MaterialTheme.typography.bodySmall)

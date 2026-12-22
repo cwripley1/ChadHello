@@ -71,7 +71,8 @@ private fun writeReport(context: Context, pages: ReportPages, result: PlantResul
         is Answer.Got -> {
             val match = pick.value.choice?.let { choices?.getOrNull(it) }?.match
             pages.text("Claude's pick, ${pick.value.confidence.label} confidence", 14f, bold = true)
-            pages.text(match?.let { plantName(it.commonName, it.scientificName) } ?: "None of Pl@ntNet's matches", 14f)
+            pages.text(match?.let { headline(pick.value, it) } ?: "None of Pl@ntNet's matches", 18f)
+            if (match != null) pages.text(match.scientificName, 12f)
             if (pick.value.reason.isNotEmpty()) pages.text("Reason: ${pick.value.reason}")
             if (pick.value.nextPhoto.isNotEmpty()) pages.text("To be more sure: ${pick.value.nextPhoto}")
         }
