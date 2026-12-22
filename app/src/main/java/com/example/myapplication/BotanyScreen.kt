@@ -1,6 +1,9 @@
 package com.example.myapplication
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -19,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +39,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -68,22 +71,18 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyStore = remember { ApiKeyStore(context) }
-    val settings = remember { context.getSharedPreferences("botany", Context.MODE_PRIVATE) }
     var keys by remember { mutableStateOf<Map<KeyService, String>?>(null) }
-    var place by remember { mutableStateOf("") }
+    var place by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
     var problems by remember { mutableStateOf(emptyList<String>()) }
     var results by remember { mutableStateOf(emptyList<PhotoResult>()) }
     var unreadable by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            val savedPlace = settings.getString("place", null).orEmpty()
-            val savedKeys = KeyService.entries.mapNotNull { service -> keyStore.load(service)?.let { service to it } }.toMap()
-            savedPlace to savedKeys
-        }.let { (savedPlace, savedKeys) ->
-            place = savedPlace
-            keys = savedKeys
+        keys = withContext(Dispatchers.IO) {
+            // 1.0.16 saved a typed-in city, which is no longer used.
+            context.getSharedPreferences("botany", Context.MODE_PRIVATE).edit().clear().apply()
+            KeyService.entries.mapNotNull { service -> keyStore.load(service)?.let { service to it } }.toMap()
         }
     }
 
@@ -111,13 +110,16 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
 
     fun identify(photos: List<Uri>) {
         var plantNet = keys?.get(KeyService.PLANTNET)?.let { PlantNet(it) }
-        var claude = keys?.get(KeyService.CLAUDE)?.let { ClaudePlants(it, place) }
+        val claudeKey = keys?.get(KeyService.CLAUDE)
         results = emptyList()
         problems = emptyList()
         unreadable = 0
+        place = null
         progress = "Starting…"
         scope.launch {
             try {
+                if (claudeKey != null) place = cityOrNull(context)
+                var claude = claudeKey?.let { ClaudePlants(it, place.orEmpty()) }
                 photos.forEachIndexed { index, uri ->
                     if (plantNet == null && claude == null) return@forEachIndexed
                     progress = "Photo ${index + 1} of ${photos.size}…"
@@ -154,6 +156,11 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
         if (photos.isNotEmpty()) identify(photos.take(MAX_PHOTOS))
     }
 
+    fun openPicker() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+
+    // Works without it too, so the picker opens whatever the answer is.
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { openPicker() }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -166,30 +173,22 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
         keys?.let { saved ->
             if (saved.isEmpty()) Text("Choose photos and find out which plants are in them. Add one key, or both to compare.")
             else {
-                OutlinedTextField(
-                    value = place,
-                    onValueChange = {
-                        place = it.take(80)
-                        settings.edit().putString("place", place).apply()
-                    },
-                    label = { Text("City and state (optional)") },
-                    supportingText = { Text("A hint for Claude. Change it for photos from a trip.") },
-                    singleLine = true,
-                    enabled = progress == null,
-                    modifier = Modifier.fillMaxWidth()
-                )
                 Button(
                     enabled = progress == null,
                     onClick = {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        if (KeyService.CLAUDE in saved && !canLocate(context)) {
+                            permissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        } else openPicker()
                     }
                 ) { Text(progress ?: "Choose photos") }
                 Text(
                     "Sends the photos you choose, without their location, to " +
                         KeyService.entries.filter { it in saved }.joinToString(" and ") { it.label } +
-                        ". For best results, use one close-up plant per photo.",
+                        ". " + (if (KeyService.CLAUDE in saved) "Claude also gets your current city and state as a hint. " else "") +
+                        "For best results, use one close-up plant per photo.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                place?.let { Text("Location hint: $it", style = MaterialTheme.typography.bodySmall) }
             }
             problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
             if (unreadable > 0) Text("Photos that couldn't be opened: $unreadable", color = MaterialTheme.colorScheme.error)
@@ -211,6 +210,19 @@ fun BotanyScreen(modifier: Modifier = Modifier) {
             if (KeyService.PLANTNET in saved) PlantNetCredit()
         }
     }
+}
+
+private fun canLocate(context: Context) =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+/** The city is only a hint, so any problem finding it just leaves it out. */
+@SuppressLint("MissingPermission") // Checked first.
+private suspend fun cityOrNull(context: Context): String? = try {
+    if (canLocate(context)) currentCity(context) else null
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
 }
 
 /** Asks one service about one photo. [onStop] gets the message when the service won't work for any photo. */
