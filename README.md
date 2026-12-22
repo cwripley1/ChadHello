@@ -14,6 +14,10 @@ An Android app that finds the homes nearest to you in Phoenix and shows their sc
 
 The app checks for a new version when it opens. Tap **Update** when one appears. The first time, Android asks you to allow ChadHello to install apps.
 
+## Botany
+
+Choose photos and Claude lists the plants in them. It needs your own [Claude API key](https://platform.claude.com/settings/keys), billed to your API account. The app keeps the key encrypted on your phone and sends it only to Anthropic, along with the photos you choose, without their location. Claude can be wrong, so don't eat or handle a plant based on its answer.
+
 ## What it covers
 
 - Each school shows its math passing rate and its share of students who qualify for free or reduced-price lunch, from Arizona Department of Education data for 2024-25. Students by race come from federal data for the same year.

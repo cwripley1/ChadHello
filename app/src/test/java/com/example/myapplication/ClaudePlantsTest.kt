@@ -1,0 +1,72 @@
+package com.example.myapplication
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+class ClaudePlantsTest {
+    private fun reply(text: String, stopReason: String = "end_turn") = JSONObject()
+        .put("stop_reason", stopReason)
+        .put(
+            "content", JSONArray()
+                .put(JSONObject().put("type", "thinking").put("thinking", ""))
+                .put(JSONObject().put("type", "text").put("text", text))
+        ).toString()
+
+    @Test
+    fun readsPlants() {
+        val text = """{"plants":[
+            {"common_name":"Saguaro","scientific_name":"Carnegiea gigantea","confidence":"high"},
+            {"common_name":"","scientific_name":"Opuntia","confidence":"unknown"},
+            {"common_name":" ","scientific_name":"","confidence":"low"}]}"""
+        assertEquals(
+            listOf(
+                PlantMatch("Saguaro", "Carnegiea gigantea", Confidence.HIGH),
+                PlantMatch("Opuntia", "Opuntia", Confidence.LOW)
+            ),
+            parsePlants(reply(text))
+        )
+        assertTrue(parsePlants(reply("""{"plants":[]}""")).isEmpty())
+    }
+
+    @Test
+    fun rejectsIncompleteAnswers() {
+        assertThrows(IOException::class.java) { parsePlants(reply("""{"plants":[]}""", "refusal")) }
+        assertThrows(IOException::class.java) { parsePlants(reply("""{"plants":[{"comm""", "max_tokens")) }
+        assertThrows(IOException::class.java) { parsePlants(reply("I see a cactus.")) }
+        assertThrows(IOException::class.java) { parsePlants("<html>") }
+    }
+
+    @Test
+    fun sendsTheImageBeforeTheQuestion() {
+        val request = JSONObject(plantRequest("QUJD"))
+        val content = request.getJSONArray("messages").getJSONObject(0).getJSONArray("content")
+        assertEquals("QUJD", content.getJSONObject(0).getJSONObject("source").getString("data"))
+        assertEquals("text", content.getJSONObject(1).getString("type"))
+        assertEquals("json_schema", request.getJSONObject("output_config").getJSONObject("format").getString("type"))
+        assertFalse(request.has("temperature"))
+    }
+
+    @Test
+    fun explainsErrors() {
+        val body = """{"type":"error","error":{"type":"invalid_request_error","message":"Spend limit reached"}}"""
+        assertEquals("Claude returned an error (400): Spend limit reached", claudeErrorMessage(400, body))
+        assertEquals("Claude returned an error (418).", claudeErrorMessage(418, "<html>"))
+        assertTrue(claudeErrorMessage(401, "").startsWith("Claude didn't accept your key"))
+    }
+
+    @Test
+    fun checksTheKeyFormat() {
+        assertNull(apiKeyProblem("sk-ant-api03-" + "x".repeat(40)))
+        assertNotNull(apiKeyProblem("sk-ant-admin01-" + "x".repeat(40)))
+        assertNotNull(apiKeyProblem("sk-ant-api03-" + "x".repeat(40) + "\nmore"))
+        assertNotNull(apiKeyProblem("hello"))
+    }
+}

@@ -1,0 +1,136 @@
+package com.example.myapplication
+
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+private const val MESSAGES_URL = "https://api.anthropic.com/v1/messages"
+private const val API_VERSION = "2026-10-21"
+private const val MODEL = "claude-haiku-5-5"
+
+private const val PROMPT =
+    "List each different living plant you can recognize in this photo. Name the species when you're confident, " +
+        "and otherwise just the genus or family. Don't guess a species to seem precise. Use \"low\" confidence when " +
+        "similar plants are easy to confuse with it. Return an empty list if there are no plants you can recognize."
+
+/** A problem that would hit every photo, such as a bad key, with a message to show. Never contains the key. */
+class ClaudeException(message: String) : Exception(message)
+
+/** Asks Claude, one request per photo, on the account the key belongs to. */
+class ClaudePlantIdentifier(private val apiKey: String) : PlantIdentifier {
+    override suspend fun identify(jpeg: ByteArray): List<PlantMatch> = withContext(Dispatchers.IO) {
+        val body = plantRequest(Base64.encodeToString(jpeg, Base64.NO_WRAP))
+        val (status, reply) = try {
+            post(body)
+        } catch (_: IOException) {
+            throw ClaudeException("Couldn't reach Claude. Check your connection and try again.")
+        }
+        if (status != 200) throw ClaudeException(claudeErrorMessage(status, reply))
+        parsePlants(reply)
+    }
+
+    private fun post(body: String): Pair<Int, String> {
+        val connection = URL(MESSAGES_URL).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 60_000
+            connection.doOutput = true
+            connection.instanceFollowRedirects = false // Never pass the key along to another address.
+            connection.setRequestProperty("content-type", "application/json")
+            connection.setRequestProperty("anthropic-version", API_VERSION)
+            connection.setRequestProperty("x-api-key", apiKey)
+            connection.outputStream.use { it.write(body.toByteArray()) }
+            val status = connection.responseCode
+            val stream = if (status == 200) connection.inputStream else connection.errorStream
+            return status to stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+fun plantRequest(jpegBase64: String): String {
+    fun text() = JSONObject().put("type", "string")
+    val plant = JSONObject()
+        .put("type", "object")
+        .put(
+            "properties", JSONObject()
+                .put("common_name", text())
+                .put("scientific_name", text())
+                .put("confidence", text().put("enum", JSONArray(listOf("low", "medium", "high"))))
+        )
+        .put("required", JSONArray(listOf("common_name", "scientific_name", "confidence")))
+        .put("additionalProperties", false)
+    val schema = JSONObject()
+        .put("type", "object")
+        .put("properties", JSONObject().put("plants", JSONObject().put("type", "array").put("items", plant)))
+        .put("required", JSONArray(listOf("plants")))
+        .put("additionalProperties", false)
+    val image = JSONObject().put("type", "image").put(
+        "source", JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", jpegBase64)
+    )
+    val content = JSONArray().put(image).put(JSONObject().put("type", "text").put("text", PROMPT))
+    return JSONObject()
+        .put("model", MODEL)
+        .put("max_tokens", 4096) // Includes the model's thinking.
+        .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+        .put(
+            "output_config", JSONObject()
+                .put("effort", "low")
+                .put("format", JSONObject().put("type", "json_schema").put("schema", schema))
+        )
+        .toString()
+}
+
+/** Throws [IOException] if Claude didn't give a complete answer for this photo. */
+fun parsePlants(reply: String): List<PlantMatch> {
+    try {
+        val message = JSONObject(reply)
+        // A refusal or a cut-off reply isn't guaranteed to match the format.
+        if (message.optString("stop_reason") != "end_turn") throw IOException("Incomplete answer")
+        val blocks = message.getJSONArray("content")
+        val text = (0 until blocks.length()).map { blocks.getJSONObject(it) }
+            .filter { it.optString("type") == "text" }
+            .joinToString("") { it.getString("text") }
+        val plants = JSONObject(text).getJSONArray("plants")
+        return (0 until plants.length()).map { plants.getJSONObject(it) }.mapNotNull { plant ->
+            val common = plant.optString("common_name").trim()
+            val scientific = plant.optString("scientific_name").trim()
+            if (common.isEmpty() && scientific.isEmpty()) return@mapNotNull null
+            PlantMatch(
+                commonName = common.ifEmpty { scientific },
+                scientificName = scientific.ifEmpty { common },
+                confidence = when (plant.optString("confidence")) {
+                    "high" -> Confidence.HIGH
+                    "medium" -> Confidence.MEDIUM
+                    else -> Confidence.LOW
+                }
+            )
+        }
+    } catch (_: JSONException) {
+        throw IOException("Unexpected answer")
+    }
+}
+
+fun claudeErrorMessage(status: Int, reply: String): String {
+    val detail = try {
+        JSONObject(reply).optJSONObject("error")?.optString("message").orEmpty()
+    } catch (_: JSONException) {
+        ""
+    }
+    return when (status) {
+        401 -> "Claude didn't accept your key. It may be mistyped, expired or revoked. Remove it and add another."
+        402 -> "Your Claude API account has a billing problem. Check its credits in the Claude Console."
+        403 -> "Your key isn't allowed to do this. Check it in the Claude Console."
+        429 -> "You've reached a rate or spending limit on your Claude API account. Try again later or check the Claude Console."
+        500, 504, 529 -> "Claude is busy or having trouble. Try again in a minute."
+        else -> "Claude returned an error ($status)" + if (detail.isEmpty()) "." else ": ${detail.take(200)}"
+    }
+}

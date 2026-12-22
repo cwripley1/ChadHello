@@ -20,7 +20,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,22 +37,56 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
+import kotlinx.coroutines.withContext
 
 private const val MAX_PHOTOS = 10
 
 private data class BotanyResults(val plants: List<Plant<ImageBitmap>>, val withoutPlants: Int, val unreadable: Int)
 
 @Composable
-fun BotanyScreen(modifier: Modifier = Modifier, identifier: PlantIdentifier = samplePlantIdentifier) {
+fun BotanyScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val keyStore = remember { ApiKeyStore(context) }
+    var apiKey by remember { mutableStateOf<String?>(null) }
+    var keyLoaded by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<BotanyResults?>(null) }
 
+    LaunchedEffect(Unit) {
+        apiKey = withContext(Dispatchers.IO) { keyStore.load() }
+        keyLoaded = true
+    }
+
+    fun saveKey(key: String) {
+        message = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { keyStore.save(key) }
+                apiKey = key
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                message = "This phone couldn't store the key securely."
+            }
+        }
+    }
+
+    fun removeKey() {
+        message = null
+        scope.launch {
+            withContext(Dispatchers.IO) { keyStore.clear() }
+            apiKey = null
+        }
+    }
+
     fun identify(photos: List<Uri>) {
+        val identifier = ClaudePlantIdentifier(apiKey ?: return)
         results = null
+        message = null
         progress = "Starting…"
         scope.launch {
             val matches = mutableListOf<Pair<ImageBitmap, List<PlantMatch>>>()
@@ -63,12 +99,17 @@ fun BotanyScreen(modifier: Modifier = Modifier, identifier: PlantIdentifier = sa
                         matches += photo.thumbnail to identifier.identify(photo.jpeg)
                     } catch (e: CancellationException) {
                         throw e
+                    } catch (e: ClaudeException) {
+                        throw e
                     } catch (_: Exception) {
                         unreadable++
                     }
                 }
-                results = BotanyResults(groupPlants(matches), matches.count { it.second.isEmpty() }, unreadable)
+            } catch (e: ClaudeException) {
+                // The rest would fail the same way, so stop and keep what was found.
+                message = e.message
             } finally {
+                results = BotanyResults(groupPlants(matches), matches.count { it.second.isEmpty() }, unreadable)
                 progress = null
             }
         }
@@ -89,16 +130,24 @@ fun BotanyScreen(modifier: Modifier = Modifier, identifier: PlantIdentifier = sa
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text("Botany", style = MaterialTheme.typography.displayMedium)
-        Button(
-            enabled = progress == null,
-            onClick = {
-                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
-        ) { Text(progress ?: "Choose photos") }
-        Text(
-            "Preview: the plants listed are samples, not what's in your photos. Your photos stay on this phone.",
-            style = MaterialTheme.typography.bodySmall
-        )
+        if (keyLoaded && apiKey == null) {
+            Text("Choose photos, and Claude lists the plants in them.")
+            ApiKeyCard(onSave = ::saveKey)
+        }
+        if (apiKey != null) {
+            Button(
+                enabled = progress == null,
+                onClick = {
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+            ) { Text(progress ?: "Choose photos") }
+            Text(
+                "Sends the photos you choose to Anthropic's Claude, without their location, and bills your API account.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            TextButton(enabled = progress == null, onClick = ::removeKey) { Text("Remove API key") }
+        }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         results?.let { PlantList(it) }
     }
 }
@@ -107,7 +156,11 @@ fun BotanyScreen(modifier: Modifier = Modifier, identifier: PlantIdentifier = sa
 private fun PlantList(results: BotanyResults) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (results.plants.isNotEmpty()) {
-            Text("Sample plants: ${results.plants.size}", style = MaterialTheme.typography.titleMedium)
+            Text("Plants: ${results.plants.size}", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Claude can be wrong. Don't eat or handle a plant based on this.",
+                style = MaterialTheme.typography.bodySmall
+            )
         }
         results.plants.forEach { PlantCard(it) }
         if (results.withoutPlants > 0) Text("No plants found in ${photoCount(results.withoutPlants)}.")
@@ -124,7 +177,7 @@ private fun PlantCard(plant: Plant<ImageBitmap>) {
             Text(plant.commonName, style = MaterialTheme.typography.titleMedium)
             Text(plant.scientificName, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic)
             Text(
-                "Seen in ${photoCount(plant.photos.size)}, ${(plant.bestConfidence * 100).roundToInt()}% match",
+                "Seen in ${photoCount(plant.photos.size)}. ${plant.bestConfidence.label} confidence",
                 style = MaterialTheme.typography.bodySmall
             )
             Row(

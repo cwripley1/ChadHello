@@ -5,33 +5,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BotanyTest {
-    private fun match(name: String, scientific: String, confidence: Double) = PlantMatch(name, scientific, confidence)
+    private fun match(name: String, scientific: String, confidence: Confidence) = PlantMatch(name, scientific, confidence)
 
     @Test
     fun combinesAPlantSeenInSeveralPhotos() {
         val plants = groupPlants(
             listOf(
-                "a" to listOf(match("Ocotillo", "Fouquieria splendens", 0.6), match("Agave", "Agave americana", 0.9)),
-                "b" to listOf(match("Ocotillo plant", "fouquieria splendens ", 0.8)),
+                "a" to listOf(
+                    match("Ocotillo", "Fouquieria splendens", Confidence.LOW),
+                    match("Agave", "Agave americana", Confidence.HIGH)
+                ),
+                "b" to listOf(match("Ocotillo plant", "fouquieria splendens ", Confidence.MEDIUM)),
                 "c" to emptyList()
             )
         )
         assertEquals(listOf("Ocotillo plant", "Agave"), plants.map { it.commonName })
         assertEquals(listOf("a", "b"), plants[0].photos)
-        assertEquals(0.8, plants[0].bestConfidence, 0.0)
+        assertEquals(Confidence.MEDIUM, plants[0].bestConfidence)
     }
 
     @Test
     fun countsAPhotoOncePerPlant() {
-        val twice = listOf(match("Agave", "Agave americana", 0.5), match("Agave", "Agave americana", 0.7))
+        val twice = List(2) { match("Agave", "Agave americana", Confidence.HIGH) }
         assertEquals(listOf("a"), groupPlants(listOf("a" to twice)).single().photos)
-    }
-
-    @Test
-    fun samplesRepeatForTheSamePhoto() {
-        val photo = byteArrayOf(1, 2, 3)
-        assertEquals(samplePlants(photo), samplePlants(photo.clone()))
-        assertEquals(2, samplePlants(photo).distinct().size)
         assertTrue(groupPlants<String>(emptyList()).isEmpty())
     }
 
