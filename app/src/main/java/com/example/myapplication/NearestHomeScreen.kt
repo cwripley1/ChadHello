@@ -52,20 +52,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The school a home is assigned to, or the nearest one where the zones don't cover it. */
-private data class HomeSchool(
-    val level: String,
-    val assigned: AssignedSchool?,
-    val rating: Int?,
-    val nearest: NearbySchool?
-)
-
 private data class NearbyHome(val home: Home, val schools: List<HomeSchool>)
+
+private data class NearbyAddress(val address: AndroidAddress, val schools: List<HomeSchool>)
 
 private data class Results(
     val accuracyMeters: Float,
     val homes: Result<List<NearbyHome>>,
-    val androidAddress: Result<String?>
+    val androidAddress: Result<NearbyAddress?>
 )
 
 @Composable
@@ -149,15 +143,7 @@ private fun ResultsList(results: Results) {
         )
         when (source) {
             Source.PARCEL_MAP -> ParcelMapResults(results)
-            Source.ANDROID -> Card(Modifier.fillMaxWidth()) {
-                Text(
-                    results.androidAddress.fold(
-                        onSuccess = { it ?: "No address found." },
-                        onFailure = { "Couldn't look up the address: ${it.message}" }
-                    ),
-                    Modifier.padding(16.dp)
-                )
-            }
+            Source.ANDROID -> AndroidAddressResult(results)
         }
     }
 }
@@ -178,8 +164,48 @@ private fun ParcelMapResults(results: Results) {
 }
 
 @Composable
+private fun AndroidAddressResult(results: Results) {
+    var expanded by remember(results) { mutableStateOf(false) }
+    results.androidAddress.fold(
+        onSuccess = { nearby ->
+            if (nearby == null) Text("No address found.")
+            else AddressCard(
+                street = nearby.address.street,
+                area = nearby.address.area,
+                distanceMeters = nearby.address.distanceMeters,
+                schools = nearby.schools,
+                links = listOfNotNull(nearby.address.zillowUrl?.let { "Zillow" to it }),
+                expanded = expanded
+            ) { expanded = !expanded }
+        },
+        onFailure = { Text("Couldn't look up the address: ${it.message}") }
+    )
+}
+
+@Composable
 private fun HomeCard(nearby: NearbyHome, expanded: Boolean, onClick: () -> Unit) {
     val home = nearby.home
+    AddressCard(
+        street = home.street,
+        area = "${home.city}, AZ ${home.zip}",
+        distanceMeters = home.distanceMeters,
+        schools = nearby.schools,
+        links = listOf("Zillow" to home.zillowUrl, "County record" to home.countyUrl),
+        expanded = expanded,
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun AddressCard(
+    street: String,
+    area: String,
+    distanceMeters: Double,
+    schools: List<HomeSchool>,
+    links: List<Pair<String, String>>,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
     val uriHandler = LocalUriHandler.current
     Card(
         onClick = onClick,
@@ -194,20 +220,21 @@ private fun HomeCard(nearby: NearbyHome, expanded: Boolean, onClick: () -> Unit)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(home.street, style = MaterialTheme.typography.titleMedium)
-                    Text("${home.city}, AZ ${home.zip}", style = MaterialTheme.typography.bodyMedium)
+                    Text(street, style = MaterialTheme.typography.titleMedium)
+                    if (area.isNotEmpty()) Text(area, style = MaterialTheme.typography.bodyMedium)
                 }
                 Text(
-                    if (home.distanceMeters == 0.0) "You're here" else "${feet(home.distanceMeters)} away",
+                    if (distanceMeters == 0.0) "You're here" else "${feet(distanceMeters)} away",
                     style = MaterialTheme.typography.labelLarge
                 )
             }
             if (expanded) {
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                SchoolList(nearby.schools)
+                SchoolList(schools)
                 Row {
-                    TextButton(onClick = { uriHandler.openUri(home.zillowUrl) }) { Text("Zillow") }
-                    TextButton(onClick = { uriHandler.openUri(home.countyUrl) }) { Text("County record") }
+                    links.forEach { (label, url) ->
+                        TextButton(onClick = { uriHandler.openUri(url) }) { Text(label) }
+                    }
                 }
             } else {
                 Text(
@@ -223,6 +250,10 @@ private fun HomeCard(nearby: NearbyHome, expanded: Boolean, onClick: () -> Unit)
 
 @Composable
 private fun SchoolList(schools: List<HomeSchool>) {
+    if (schools.isEmpty()) {
+        Text("Schools: outside the area this app covers")
+        return
+    }
     val uriHandler = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         schools.forEach { (level, assigned, rating, nearest) ->
@@ -286,28 +317,27 @@ private suspend fun findAddresses(context: Context): Results? {
     val location = currentLocation(context) ?: return null
     val point = GeoPoint(location.latitude, location.longitude)
     return coroutineScope {
+        val finder = async {
+            attempt {
+                SchoolFinder(
+                    SchoolZones.parse(readAsset(context, "school_zones.txt")),
+                    parseRatings(readAsset(context, "school_ratings.csv")),
+                    parseSchoolLocations(readAsset(context, "school_locations.csv"))
+                )
+            }
+        }
         val homes = async {
             attempt {
-                val zones = SchoolZones.parse(readAsset(context, "school_zones.txt"))
-                val ratings = parseRatings(readAsset(context, "school_ratings.csv"))
-                val locations = parseSchoolLocations(readAsset(context, "school_locations.csv"))
-                nearestHomes(point).map { home ->
-                    val zoned = zones.schoolsAt(home.center)
-                    val nearest = nearestSchools(home.center, locations)
-                    fun school(level: String, assigned: AssignedSchool?, nearby: NearbySchool?) =
-                        HomeSchool(level, assigned, ratings[assigned?.name], nearby)
-                    NearbyHome(
-                        home,
-                        listOf(
-                            school("Elementary", zoned?.elementary, nearest.elementary),
-                            school("Middle", zoned?.middle, nearest.middle),
-                            school("High", zoned?.high, nearest.high)
-                        )
-                    )
+                nearestHomes(point).map { NearbyHome(it, finder.await().getOrThrow().schoolsFor(it.center)) }
+            }
+        }
+        val address = async {
+            attempt {
+                geocoderAddress(context, point)?.let {
+                    NearbyAddress(it, finder.await().getOrThrow().schoolsFor(it.point))
                 }
             }
         }
-        val address = async { attempt { geocoderAddress(context, point) } }
         Results(location.accuracy, homes.await(), address.await())
     }
 }

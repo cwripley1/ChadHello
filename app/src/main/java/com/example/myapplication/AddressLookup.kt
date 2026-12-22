@@ -102,7 +102,7 @@ private fun queryParcels(from: GeoPoint, radiusMeters: Double): String {
 }
 
 /** Android's own best-guess address, or null if it has none. */
-suspend fun geocoderAddress(context: Context, at: GeoPoint): String? {
+suspend fun geocoderAddress(context: Context, at: GeoPoint): AndroidAddress? {
     if (!Geocoder.isPresent()) throw IOException("This phone has no address service.")
     val geocoder = Geocoder(context)
     val addresses: List<Address> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -127,5 +127,8 @@ suspend fun geocoderAddress(context: Context, at: GeoPoint): String? {
             geocoder.getFromLocation(at.lat, at.lon, 1).orEmpty()
         }
     }
-    return addresses.firstOrNull()?.getAddressLine(0)
+    val address = addresses.firstOrNull() ?: return null
+    val line = address.getAddressLine(0) ?: return null
+    val point = if (address.hasLatitude() && address.hasLongitude()) GeoPoint(address.latitude, address.longitude) else at
+    return AndroidAddress(line, point, distanceMeters(at, point))
 }
