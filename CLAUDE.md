@@ -55,6 +55,7 @@ Compares two services on photos picked with Android's photo picker, which needs 
 - Always show a Pl@ntNet reference photo's credit with it. Pl@ntNet's free plan also asks apps to show its credit sentence and logo.
 - Claude also gets the phone's current city and state as a hint, from `currentCity` in `AddressLookup.kt`. Never send it anything more exact. Botany must still work when location is off or refused.
 - `PlantReport.kt` makes the PDF behind "Share PDF report", for judging results. Keep the app version and model name in it, and never put a key in it.
+- Never name a real plant in Claude's prompts, even as an example. It can sway the answer.
 - Haiku 5.5 rejects `temperature`, `top_p` and `top_k`, and `max_tokens` includes its thinking.
 
 ## Nearest home

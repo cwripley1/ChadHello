@@ -30,8 +30,8 @@ private const val PICK_PROMPT =
         "dark or blurry, or isn't shown, treat it as unknown: don't describe it, and don't assume it looks the way the " +
         "chosen species should. Never describe something seen only in a reference photo as if it were on the user's plant. " +
         "Answer 0 if none of them fits. Use \"low\" confidence if the photos don't show what separates the choices. " +
-        "In common_name, give the plain English name most people in the United States use for the plant you chose, such as " +
-        "\"Purple orchid tree\", never the scientific name, or leave it empty for 0. " +
+        "In common_name, give the plain English name most people in the United States use for the plant you chose, " +
+        "never the scientific name, or leave it empty for 0. " +
         "In reason, give one short sentence in everyday words naming only details clearly visible in the user's photos that decided it. " +
         "If they don't fully settle it, say what couldn't be seen. In next_photo, give one short " +
         "sentence saying which photo of the plant would help most to be sure, or leave it empty if you're already sure."
