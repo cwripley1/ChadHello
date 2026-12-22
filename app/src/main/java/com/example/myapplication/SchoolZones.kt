@@ -1,7 +1,5 @@
 package com.example.myapplication
 
-import kotlin.math.abs
-
 /** A school and, when the home is close to another zone, a note saying so. */
 data class AssignedSchool(val name: String, val note: String? = null)
 
@@ -81,47 +79,47 @@ private class ZoneGrid(
     }
 }
 
-// Desert Vista / Mountain Pointe, traced from Tempe Union's attendance map (2021):
+// Desert Vista / Mountain Pointe, from Tempe Union's attendance map (2021):
 // https://www.tempeunion.org/about-tuhsd/enrollment/attendance-boundaries
-// That map is coarse, so anything within about half a mile of the line gets a note.
-private const val CHANDLER_BLVD = 33.3053
-private const val RAY_RD = 33.3200
-private const val NORTH_OF_RAY = 33.3245
+// South of Ray Rd the line follows two real roads, placed here from OpenStreetMap.
+// North of Ray the map shows only a rough diagonal to the preserve near 32nd St.
 private const val I_10 = -111.9718
-private const val SEVENTH_AVE = -112.0830
-private const val TWENTY_FOURTH_ST = -112.0320
-private const val HALF_MILE_LAT = 0.0072
-private const val HALF_MILE_LON = 0.0085
+private const val RAY_RD = 33.3153
 
-/** Longitude of the Mountain Pkwy line at a latitude. */
-private fun mountainPkwy(lat: Double): Double {
-    val t = (lat - CHANDLER_BLVD) / (33.3210 - CHANDLER_BLVD)
-    return -111.9975 + t * (-112.0064 - -111.9975)
-}
+private val CHANDLER_BLVD = listOf(GeoPoint(33.3052, I_10), GeoPoint(33.3052, -111.9973))
+private val MOUNTAIN_PKWY = listOf(
+    GeoPoint(33.3052, -111.9973), GeoPoint(33.3062, -111.9974), GeoPoint(33.3069, -111.9977),
+    GeoPoint(33.3074, -111.9981), GeoPoint(33.3078, -111.9986), GeoPoint(33.3081, -111.9993),
+    GeoPoint(33.3084, -112.0003), GeoPoint(33.3088, -112.0012), GeoPoint(33.3092, -112.0019),
+    GeoPoint(33.3097, -112.0026), GeoPoint(33.3103, -112.0034), GeoPoint(33.3113, -112.0048),
+    GeoPoint(33.3119, -112.0054), GeoPoint(33.3129, -112.0061), GeoPoint(33.3138, -112.0066),
+    GeoPoint(33.3146, -112.0068), GeoPoint(RAY_RD, -112.0068)
+)
+private val NORTH_OF_RAY = listOf(
+    GeoPoint(RAY_RD, -112.0068), GeoPoint(33.3200, -112.0068),
+    GeoPoint(33.3228, -112.0091), GeoPoint(33.3268, -112.0139)
+)
+
+/** Everything on the Desert Vista side; the west and south edges are just far outside Ahwatukee. */
+private val DESERT_VISTA = CHANDLER_BLVD + MOUNTAIN_PKWY + NORTH_OF_RAY +
+    GeoPoint(33.3268, -112.2) + GeoPoint(33.2, -112.2) + GeoPoint(33.2, I_10) + CHANDLER_BLVD.first()
+
+private const val ROAD_WARNING_METERS = 150.0 // about 500 ft
+private const val DIAGONAL_WARNING_METERS = 800.0 // about half a mile
 
 /** Null east of I-10, which this line doesn't cover. */
 fun highSchoolAt(point: GeoPoint): AssignedSchool? {
-    val (lat, lon) = point
-    if (lon >= I_10) return null
-    val inDesertVista: Boolean
-    val near: Boolean
-    if (lon < SEVENTH_AVE) {
-        inDesertVista = true
-        near = false
-    } else if (lat < CHANDLER_BLVD) {
-        inDesertVista = true
-        near = lon >= I_10 - HALF_MILE_LON ||
-            (lat > CHANDLER_BLVD - HALF_MILE_LAT && lon > mountainPkwy(CHANDLER_BLVD) - HALF_MILE_LON)
-    } else {
-        val northEdge = if (lon < TWENTY_FOURTH_ST) RAY_RD else NORTH_OF_RAY
-        val eastEdge = mountainPkwy(minOf(lat, 33.3210))
-        inDesertVista = lat < northEdge && lon < eastEdge
-        near = (abs(lat - northEdge) < HALF_MILE_LAT && lon < eastEdge + HALF_MILE_LON) ||
-            (abs(lon - eastEdge) < HALF_MILE_LON && lat < northEdge + HALF_MILE_LAT) ||
-            (lat - CHANDLER_BLVD < HALF_MILE_LAT && lon > eastEdge - HALF_MILE_LON)
+    if (point.lon >= I_10) return null
+    val inDesertVista = isInside(point, listOf(DESERT_VISTA))
+    val other = if (inDesertVista) "Mountain Pointe" else "Desert Vista"
+    val (road, distance) = listOf("Chandler Blvd" to CHANDLER_BLVD, "Mountain Pkwy" to MOUNTAIN_PKWY)
+        .map { (name, line) -> name to distanceToLineMeters(point, line) }
+        .minBy { it.second }
+    val note = when {
+        point.lat > RAY_RD && distanceToLineMeters(point, NORTH_OF_RAY) < DIAGONAL_WARNING_METERS ->
+            "Could be $other: the district's map is vague here, so confirm with Tempe Union"
+        distance < ROAD_WARNING_METERS -> "Close to $road, where $other begins"
+        else -> null
     }
-    return AssignedSchool(
-        if (inDesertVista) "Desert Vista High" else "Mountain Pointe High",
-        if (near) "Near the ${if (inDesertVista) "Mountain Pointe" else "Desert Vista"} line, so confirm this one" else null
-    )
+    return AssignedSchool(if (inDesertVista) "Desert Vista High" else "Mountain Pointe High", note)
 }

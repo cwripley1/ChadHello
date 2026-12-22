@@ -62,25 +62,32 @@ private fun centerOf(points: List<GeoPoint>) = GeoPoint(
 )
 
 /** Distance from a point to a lot outline, or 0 if the point is inside it. */
-fun distanceToLotMeters(from: GeoPoint, rings: List<List<GeoPoint>>): Double {
-    // Flat x/y meters centered on the point: accurate enough within a few hundred meters.
-    val lonScale = METERS_PER_DEGREE * cos(Math.toRadians(from.lat))
-    var inside = false
-    var nearest = Double.MAX_VALUE
-    for (ring in rings) {
-        for ((a, b) in ring.zipWithNext()) {
-            val ax = (a.lon - from.lon) * lonScale
-            val ay = (a.lat - from.lat) * METERS_PER_DEGREE
-            val bx = (b.lon - from.lon) * lonScale
-            val by = (b.lat - from.lat) * METERS_PER_DEGREE
-            if ((ay > 0) != (by > 0) && ax + (bx - ax) * -ay / (by - ay) > 0) inside = !inside
-            val lengthSquared = (bx - ax) * (bx - ax) + (by - ay) * (by - ay)
-            val t = if (lengthSquared == 0.0) 0.0
-            else (-(ax * (bx - ax) + ay * (by - ay)) / lengthSquared).coerceIn(0.0, 1.0)
-            nearest = minOf(nearest, hypot(ax + t * (bx - ax), ay + t * (by - ay)))
+fun distanceToLotMeters(from: GeoPoint, rings: List<List<GeoPoint>>): Double =
+    if (isInside(from, rings)) 0.0 else rings.minOf { distanceToLineMeters(from, it) }
+
+/** Whether a point is inside an area, given as closed rings (first point repeated at the end). */
+fun isInside(point: GeoPoint, rings: List<List<GeoPoint>>): Boolean =
+    rings.sumOf { ring ->
+        ring.zipWithNext().count { (a, b) ->
+            (a.lat > point.lat) != (b.lat > point.lat) &&
+                a.lon + (b.lon - a.lon) * (point.lat - a.lat) / (b.lat - a.lat) > point.lon
         }
+    } % 2 == 1
+
+/** Distance from a point to the nearest part of a line. */
+fun distanceToLineMeters(from: GeoPoint, line: List<GeoPoint>): Double {
+    // Flat x/y meters centered on the point: accurate enough within a few miles.
+    val lonScale = METERS_PER_DEGREE * cos(Math.toRadians(from.lat))
+    return line.zipWithNext().minOf { (a, b) ->
+        val ax = (a.lon - from.lon) * lonScale
+        val ay = (a.lat - from.lat) * METERS_PER_DEGREE
+        val bx = (b.lon - from.lon) * lonScale
+        val by = (b.lat - from.lat) * METERS_PER_DEGREE
+        val lengthSquared = (bx - ax) * (bx - ax) + (by - ay) * (by - ay)
+        val t = if (lengthSquared == 0.0) 0.0
+        else (-(ax * (bx - ax) + ay * (by - ay)) / lengthSquared).coerceIn(0.0, 1.0)
+        hypot(ax + t * (bx - ax), ay + t * (by - ay))
     }
-    return if (inside) 0.0 else nearest
 }
 
 private fun String.toTitleCase() =

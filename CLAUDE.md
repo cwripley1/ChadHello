@@ -53,7 +53,8 @@ Tapping a home card expands it to show its 2027-28 Kyrene elementary and middle 
 - `app/src/main/assets/school_zones.txt` is generated from Kyrene's maps by `tools/build_school_zones.py`; don't edit it by hand or commit the map images.
 - `school_ratings.csv` beside it holds GreatSchools scores, copied by hand from the home-search skill. Scores of 8 and up show green, 6 and 7 orange, and below 6 red. When updating them, also change the date shown in `NearestHomeScreen.kt`.
 - Lagos has no zone on purpose: it is open enrollment only, so nearby homes are assigned to Milenio.
-- `school_zone_points.csv` in the test resources holds the expected answers at arbitrary points, from the home-search skill's own lookup. Regenerate both when the boundary year changes.
+- The high school line in `SchoolZones.kt` follows Chandler Blvd and Mountain Pkwy, with a warning within about 500 ft. North of Ray Rd the district map is vague, so homes within half a mile of the diagonal get a "confirm" note.
+- `school_zone_points.csv` in the test resources holds the expected elementary and middle schools at arbitrary points, from the home-search skill's own lookup. Regenerate both when the boundary year changes.
 
 ## Releases
 
