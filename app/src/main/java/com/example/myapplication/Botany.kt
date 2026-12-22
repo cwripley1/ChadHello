@@ -3,7 +3,7 @@ package com.example.myapplication
 /** How sure Claude says it is. It isn't a measured accuracy, so it's words rather than a percentage. */
 enum class Confidence(val label: String) { LOW("low"), MEDIUM("medium"), HIGH("high") }
 
-/** One plant Claude recognized in a photo. */
+/** A plant Claude recognized. */
 data class PlantMatch(val commonName: String, val scientificName: String, val confidence: Confidence)
 
 /** One of Pl@ntNet's choices for a plant. [score] runs from 0 to 1. */
