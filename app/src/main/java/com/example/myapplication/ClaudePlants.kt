@@ -19,19 +19,16 @@ private const val PROMPT =
         "and otherwise just the genus or family. Don't guess a species to seem precise. Use \"low\" confidence when " +
         "similar plants are easy to confuse with it. Return an empty list if there are no plants you can recognize."
 
-/** A problem that would hit every photo, such as a bad key, with a message to show. Never contains the key. */
-class ClaudeException(message: String) : Exception(message)
-
-/** Asks Claude, one request per photo, on the account the key belongs to. */
-class ClaudePlantIdentifier(private val apiKey: String) : PlantIdentifier {
-    override suspend fun identify(jpeg: ByteArray): List<PlantMatch> = withContext(Dispatchers.IO) {
-        val body = plantRequest(Base64.encodeToString(jpeg, Base64.NO_WRAP))
+/** Asks Claude for every plant in a photo, on the account the key belongs to. [place] is where the user says they are. */
+class ClaudePlants(private val apiKey: String, private val place: String) {
+    suspend fun identify(jpeg: ByteArray): List<PlantMatch> = withContext(Dispatchers.IO) {
+        val body = plantRequest(Base64.encodeToString(jpeg, Base64.NO_WRAP), place)
         val (status, reply) = try {
             post(body)
         } catch (_: IOException) {
-            throw ClaudeException("Couldn't reach Claude. Check your connection and try again.")
+            throw ServiceException("Couldn't reach Claude. Check your connection and try again.")
         }
-        if (status != 200) throw ClaudeException(claudeErrorMessage(status, reply))
+        if (status != 200) throw ServiceException(claudeErrorMessage(status, reply))
         parsePlants(reply)
     }
 
@@ -56,7 +53,14 @@ class ClaudePlantIdentifier(private val apiKey: String) : PlantIdentifier {
     }
 }
 
-fun plantRequest(jpegBase64: String): String {
+fun plantPrompt(place: String): String {
+    val cleaned = place.replace(Regex("\\s+"), " ").trim().take(80)
+    return if (cleaned.isEmpty()) PROMPT
+    else "$PROMPT The photo was probably taken near $cleaned. Use that only as a hint, because gardens often have " +
+        "plants from elsewhere."
+}
+
+fun plantRequest(jpegBase64: String, place: String): String {
     fun text() = JSONObject().put("type", "string")
     val plant = JSONObject()
         .put("type", "object")
@@ -76,7 +80,7 @@ fun plantRequest(jpegBase64: String): String {
     val image = JSONObject().put("type", "image").put(
         "source", JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", jpegBase64)
     )
-    val content = JSONArray().put(image).put(JSONObject().put("type", "text").put("text", PROMPT))
+    val content = JSONArray().put(image).put(JSONObject().put("type", "text").put("text", plantPrompt(place)))
     return JSONObject()
         .put("model", MODEL)
         .put("max_tokens", 4096) // Includes the model's thinking.

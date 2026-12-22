@@ -1,30 +1,44 @@
 package com.example.myapplication
 
-/** How sure the model is. It isn't a measured accuracy, so it's words rather than a percentage. */
-enum class Confidence(val label: String) { LOW("Low"), MEDIUM("Medium"), HIGH("High") }
+/** How sure Claude says it is. It isn't a measured accuracy, so it's words rather than a percentage. */
+enum class Confidence(val label: String) { LOW("low"), MEDIUM("medium"), HIGH("high") }
 
-/** One plant recognized in one photo. */
+/** One plant Claude recognized in a photo. */
 data class PlantMatch(val commonName: String, val scientificName: String, val confidence: Confidence)
 
-/** One plant and every photo it was seen in. */
-data class Plant<Photo>(
-    val commonName: String,
+/** Pl@ntNet's top species for a photo. [score] runs from 0 to 1. */
+data class PlantNetMatch(
+    val commonName: String?,
     val scientificName: String,
-    val bestConfidence: Confidence,
-    val photos: List<Photo>
+    val score: Double,
+    val reference: ReferencePhoto?
 )
 
-/** Finds the plants in a photo, given as a JPEG with no location or other metadata. */
-fun interface PlantIdentifier {
-    suspend fun identify(jpeg: ByteArray): List<PlantMatch>
+/** A photo of the species from Pl@ntNet, which must be shown with its [credit]. */
+data class ReferencePhoto(val url: String, val credit: String)
+
+/** A problem that would hit every photo, such as a bad key, with a message to show. Never contains the key. */
+class ServiceException(message: String) : Exception(message)
+
+enum class Agreement(val label: String) {
+    SPECIES("Both name the same species"),
+    GENUS("Both name the same genus"),
+    NONE("They disagree")
 }
 
-/** Combines matches across photos into one entry per plant, the most often seen first. */
-fun <Photo> groupPlants(matches: List<Pair<Photo, List<PlantMatch>>>): List<Plant<Photo>> =
-    matches.flatMap { (photo, plants) -> plants.map { photo to it } }
-        .groupBy { (_, plant) -> plant.scientificName.trim().lowercase() }
-        .values.map { seen ->
-            val best = seen.maxBy { (_, plant) -> plant.confidence }.second
-            Plant(best.commonName, best.scientificName, best.confidence, seen.map { it.first }.distinct())
-        }
-        .sortedWith(compareByDescending<Plant<Photo>> { it.photos.size }.thenBy { it.commonName })
+/** Whether any of Claude's plants is the one Pl@ntNet named. */
+fun agreement(plantNet: PlantNetMatch, claude: List<PlantMatch>): Agreement {
+    val target = nameParts(plantNet.scientificName)
+    val others = claude.map { nameParts(it.scientificName) }
+    return when {
+        others.any { it.first == target.first && it.second != null && it.second == target.second } -> Agreement.SPECIES
+        others.any { it.first == target.first } -> Agreement.GENUS
+        else -> Agreement.NONE
+    }
+}
+
+/** Genus and species, leaving out hybrid marks, "sp." and anything after the species, such as a variety. */
+private fun nameParts(scientificName: String): Pair<String, String?> {
+    val words = scientificName.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() && it != "×" && it != "x" }
+    return words.firstOrNull().orEmpty() to words.getOrNull(1)?.takeUnless { it.trimEnd('.') in setOf("sp", "spp", "species") }
+}

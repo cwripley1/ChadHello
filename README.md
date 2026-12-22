@@ -16,7 +16,11 @@ The app checks for a new version when it opens. Tap **Update** when one appears.
 
 ## Botany
 
-Choose photos and Claude lists the plants in them. It needs your own [Claude API key](https://platform.claude.com/settings/keys), billed to your API account. The app keeps the key encrypted on your phone and sends it only to Anthropic, along with the photos you choose, without their location. Claude can be wrong, so don't eat or handle a plant based on its answer.
+Choose photos and compare two answers about the plants in them. [Pl@ntNet](https://my.plantnet.org) names the main plant and shows a reference photo, and Claude lists every plant it sees. You can use either one alone.
+
+Each needs your own key: a free [Pl@ntNet key](https://my.plantnet.org/settings/api-key), or a [Claude API key](https://platform.claude.com/settings/keys) billed to your API account. The app keeps keys encrypted on your phone and sends each one only to its own service, along with the photos you choose, without their location. Both can be wrong, so don't eat or handle a plant based on their answers.
+
+The image-based plant species identification service used, is based on the Pl@ntNet recognition API, regularly updated and accessible through the site https://my.plantnet.org/
 
 ## What it covers
 

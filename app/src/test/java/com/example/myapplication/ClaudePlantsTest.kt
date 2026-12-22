@@ -46,7 +46,7 @@ class ClaudePlantsTest {
 
     @Test
     fun sendsTheImageBeforeTheQuestion() {
-        val request = JSONObject(plantRequest("QUJD"))
+        val request = JSONObject(plantRequest("QUJD", ""))
         val content = request.getJSONArray("messages").getJSONObject(0).getJSONArray("content")
         assertEquals("QUJD", content.getJSONObject(0).getJSONObject("source").getString("data"))
         assertEquals("text", content.getJSONObject(1).getString("type"))
@@ -64,9 +64,15 @@ class ClaudePlantsTest {
 
     @Test
     fun checksTheKeyFormat() {
-        assertNull(apiKeyProblem("sk-ant-api03-" + "x".repeat(40)))
-        assertNotNull(apiKeyProblem("sk-ant-admin01-" + "x".repeat(40)))
-        assertNotNull(apiKeyProblem("sk-ant-api03-" + "x".repeat(40) + "\nmore"))
-        assertNotNull(apiKeyProblem("hello"))
+        assertNull(keyProblem(KeyService.CLAUDE, "sk-ant-api03-" + "x".repeat(40)))
+        assertNotNull(keyProblem(KeyService.CLAUDE, "sk-ant-admin01-" + "x".repeat(40)))
+        assertNotNull(keyProblem(KeyService.CLAUDE, "sk-ant-api03-" + "x".repeat(40) + "\nmore"))
+        assertNotNull(keyProblem(KeyService.CLAUDE, "hello"))
+    }
+
+    @Test
+    fun addsThePlaceAsAHint() {
+        assertFalse("near" in plantPrompt("  "))
+        assertTrue("taken near Flagstaff, Arizona. Use that only as a hint" in plantPrompt(" Flagstaff,\nArizona "))
     }
 }

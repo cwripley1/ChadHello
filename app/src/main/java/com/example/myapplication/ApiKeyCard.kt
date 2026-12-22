@@ -23,35 +23,40 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
-private const val KEYS_PAGE = "https://platform.claude.com/settings/keys"
+private fun steps(service: KeyService) = when (service) {
+    KeyService.CLAUDE -> "1. Tap Get a key and sign in to the Claude Console.\n" +
+        "2. Create a key just for this app and copy it. It's shown only once.\n" +
+        "3. Come back, paste it here and tap Save."
+    KeyService.PLANTNET -> "1. Tap Get a key and create a free Pl@ntNet account.\n" +
+        "2. Copy your API key. Leave \"Expose my API key\" off.\n" +
+        "3. Come back, paste it here and tap Save."
+}
 
-/** Asks for the user's own Claude API key. */
+private fun cost(service: KeyService) = when (service) {
+    KeyService.CLAUDE -> "Lists several plants in one photo. API use is billed separately from a Claude subscription, " +
+        "so your account needs API credits. Set a low spending limit in the Console."
+    KeyService.PLANTNET -> "Made for identifying plants, and shows a reference photo. Free for 500 photos a day."
+}
+
+/** Asks for the user's own key for one service. */
 @Composable
-fun ApiKeyCard(onSave: (String) -> Unit) {
+fun ApiKeyCard(service: KeyService, onSave: (String) -> Unit) {
     val uriHandler = LocalUriHandler.current
     // Plain remember, so the key isn't written to the app's saved screen state.
     var entry by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Add your Claude API key", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "1. Tap Get a key and sign in to the Claude Console.\n" +
-                    "2. Create a key just for this app and copy it. It's shown only once.\n" +
-                    "3. Come back, paste it here and tap Save."
-            )
-            Text(
-                "API use is billed separately from a Claude subscription, so your account needs API credits. " +
-                    "Set a low spending limit in the Console.",
-                style = MaterialTheme.typography.bodySmall
-            )
+            Text("Add your ${service.label} key", style = MaterialTheme.typography.titleMedium)
+            Text(cost(service), style = MaterialTheme.typography.bodySmall)
+            Text(steps(service))
             OutlinedTextField(
                 value = entry,
                 onValueChange = {
                     entry = it
                     problem = null
                 },
-                label = { Text("API key") },
+                label = { Text("${service.label} key") },
                 singleLine = true,
                 isError = problem != null,
                 supportingText = problem?.let { { Text(it) } },
@@ -64,14 +69,14 @@ fun ApiKeyCard(onSave: (String) -> Unit) {
                     enabled = entry.isNotBlank(),
                     onClick = {
                         val key = entry.trim()
-                        problem = apiKeyProblem(key)
+                        problem = keyProblem(service, key)
                         if (problem == null) onSave(key)
                     }
                 ) { Text("Save") }
-                TextButton(onClick = { uriHandler.openUri(KEYS_PAGE) }) { Text("Get a key") }
+                TextButton(onClick = { uriHandler.openUri(service.keysPage) }) { Text("Get a key") }
             }
             Text(
-                "Your key is encrypted on this phone and sent only to Anthropic, the company that makes Claude.",
+                "Your key is encrypted on this phone and sent only to ${service.label}.",
                 style = MaterialTheme.typography.bodySmall
             )
         }

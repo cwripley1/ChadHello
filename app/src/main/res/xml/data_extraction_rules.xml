@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer. Everything is copied except the user's Claude API key. -->
+<!-- Android 12 and newer. Everything is copied except the user's API keys. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="claude_key.xml" />
