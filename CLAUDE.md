@@ -42,13 +42,13 @@ When the phone isn't reachable, use the emulator on this PC. Start it in the bac
 
 ## Sections
 
-`AppScreen.kt` holds the bottom bar and a pager with two sections: Homes (`NearestHomeScreen.kt`) and Botany (`BotanyScreen.kt`).
+`AppScreen.kt` holds the bottom bar and a pager with three sections: Homes (`NearestHomeScreen.kt`), Botany (`BotanyScreen.kt`) and Finance (`FinanceScreen.kt`).
 
 ## Botany
 
 Compares two services on photos picked with Android's photo picker, which needs no permission. Up to 5 photos of one plant go to each service in one request. Pl@ntNet (`PlantNet.kt`) gives its top 3 species with reference photos. Claude Haiku 5.5 (`ClaudePlants.kt`) then compares the photos with those and picks one, or none. It isn't told the scores, so it judges the photos. Without Pl@ntNet's choices, Claude names the plant on its own. Either works alone. There is no agent and no server.
 
-- Each user enters their own keys. `ApiKeyStore.kt` keeps them encrypted on the phone, and the rules in `res/xml` leave them out of backups. Keep those rules matched to the preference file's name, `claude_key`, which holds both.
+- Each user enters their own keys. `ApiKeyStore.kt` keeps them encrypted on the phone with `PhoneCipher.kt`, and the rules in `res/xml` leave them out of backups. Keep those rules matched to the preference file's name, `claude_key`, which holds both.
 - Never put an API key in the app, the tests or this public repo, and never log one or show one in an error. Pl@ntNet's key goes in the web address, so never show or log its address or Java's network error messages either.
 - `PhotoLoader.kt` re-saves each photo at up to 1280 pixels, which also strips its location. Send that copy, never the original.
 - Pl@ntNet lists reference photos most like the user's first, which are often leaves. `pickReferences` prefers a whole plant and a flower.
@@ -57,6 +57,20 @@ Compares two services on photos picked with Android's photo picker, which needs 
 - `PlantReport.kt` makes the PDF behind "Share PDF report", for judging results. Keep the app version and model name in it, and never put a key in it.
 - Never name a real plant in Claude's prompts, even as an example. It can sway the answer.
 - Haiku 5.5 rejects `temperature`, `top_p` and `top_k`, and `max_tokens` includes its thinking.
+
+## Finance
+
+Reads bank, card and investment accounts through Plaid. This is phase 1: the phone calls Plaid directly with each user's own keys. Phase 2 moves the keys and tokens to a small server with Google sign-in.
+
+- Plaid says not to create link tokens or keep access tokens in a mobile app. That is only acceptable here because every user enters their own keys. Never ship a shared Plaid key in the app or this public repo.
+- `FinanceRepository.kt` is the line between the phases. The interface passes out no tokens, so a server version can replace `PhoneFinanceRepository`. Keep new Plaid calls behind it.
+- A free Trial allows 10 real banks ever, and removing one doesn't give its place back. Save the public token before exchanging it, never drop a finished link, and never delete saved state just because it can't be decrypted.
+- `FinanceStore` keeps everything in one encrypted entry in the `finance` preference file, which `res/xml` leaves out of backups. Balances and transactions stay in memory only. Never log or show a key or token.
+- `TokenBackup.kt` makes the password-protected file. It leaves out the Plaid keys. Keep reading version 1 files.
+- `FinanceLock.kt` hides the screen but doesn't tie the encryption key to the fingerprint, because Android erases such a key when the screen lock changes, which would lose the tokens.
+- `PlaidSetup.kt` holds the setup steps. Each build has its own package name (released, `.debug`, `.staging`), and each must be added to Plaid's allowed Android package names.
+- Uninstalling the debug or staging app erases its tokens, so link real banks only in the released app. Test with Sandbox: `user_good` and `pass_good`.
+- Plaid's SDK needs Android 7.1, which sets `minSdk`.
 
 ## Nearest home
 

@@ -16,7 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.launch
 
-private enum class Section(val label: String, val icon: String) { HOMES("Homes", "🏠"), BOTANY("Botany", "🌵") }
+private enum class Section(val label: String, val icon: String) { HOMES("Homes", "🏠"), BOTANY("Botany", "🌵"), FINANCE("Finance", "💵") }
 
 @Composable
 fun AppScreen() {
@@ -38,11 +38,12 @@ fun AppScreen() {
             }
         }
     ) { innerPadding ->
-        // Keeps the other section loaded, so switching doesn't lose its results.
-        HorizontalPager(pager, Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding(), beyondViewportPageCount = 1) { page ->
+        // Keeps the other sections loaded, so switching doesn't lose its results.
+        HorizontalPager(pager, Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding(), beyondViewportPageCount = Section.entries.size - 1) { page ->
             when (Section.entries[page]) {
                 Section.HOMES -> NearestHomeScreen()
                 Section.BOTANY -> BotanyScreen()
+                Section.FINANCE -> FinanceScreen()
             }
         }
     }
