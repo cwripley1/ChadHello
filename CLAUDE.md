@@ -46,7 +46,7 @@ When the phone isn't reachable, use the emulator on this PC. Start it in the bac
 
 ## Botany
 
-Compares two services on photos picked with Android's photo picker, which needs no permission. Pl@ntNet (`PlantNet.kt`) names the one plant in a photo and supplies a reference photo. Claude Haiku 5.5 (`ClaudePlants.kt`) lists every plant it sees. Either works alone. There is no agent and no server.
+Compares two services on photos picked with Android's photo picker, which needs no permission. In "One plant", up to 5 photos of a plant go in one request; in "Separate plants", each photo is its own request. Pl@ntNet (`PlantNet.kt`) gives its top 3 species with reference photos. Claude Haiku 5.5 (`ClaudePlants.kt`) names the shared plant, or lists every plant when there is one photo. Either works alone. There is no agent and no server.
 
 - Each user enters their own keys. `ApiKeyStore.kt` keeps them encrypted on the phone, and the rules in `res/xml` leave them out of backups. Keep those rules matched to the preference file's name, `claude_key`, which holds both.
 - Never put an API key in the app, the tests or this public repo, and never log one or show one in an error. Pl@ntNet's key goes in the web address, so never show or log its address or Java's network error messages either.

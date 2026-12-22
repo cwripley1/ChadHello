@@ -19,10 +19,17 @@ private const val PROMPT =
         "and otherwise just the genus or family. Don't guess a species to seem precise. Use \"low\" confidence when " +
         "similar plants are easy to confuse with it. Return an empty list if there are no plants you can recognize."
 
-/** Asks Claude for every plant in a photo, on the account the key belongs to. [place] is where the phone is now, or blank. */
+private const val SAME_PLANT_PROMPT =
+    "These photos all show the same plant, from different distances or angles. Identify that one plant and ignore any " +
+        "others in the background. Use details from every photo, such as flowers, fruit, leaves and bark. Name the species " +
+        "when you're confident, and otherwise just the genus or family. Don't guess a species to seem precise. Use \"low\" " +
+        "confidence when similar plants are easy to confuse with it. Return a list with that one plant, or an empty list " +
+        "if you can't recognize it."
+
+/** Asks Claude for every plant in one photo, or for the one plant that several photos share, on the account the key belongs to. [place] is where the phone is now, or blank. */
 class ClaudePlants(private val apiKey: String, private val place: String) {
-    suspend fun identify(jpeg: ByteArray): List<PlantMatch> = withContext(Dispatchers.IO) {
-        val body = plantRequest(Base64.encodeToString(jpeg, Base64.NO_WRAP), place)
+    suspend fun identify(jpegs: List<ByteArray>): List<PlantMatch> = withContext(Dispatchers.IO) {
+        val body = plantRequest(jpegs.map { Base64.encodeToString(it, Base64.NO_WRAP) }, place)
         val (status, reply) = try {
             post(body)
         } catch (_: IOException) {
@@ -53,14 +60,15 @@ class ClaudePlants(private val apiKey: String, private val place: String) {
     }
 }
 
-fun plantPrompt(place: String): String {
+fun plantPrompt(place: String, photos: Int): String {
+    val question = if (photos == 1) PROMPT else SAME_PLANT_PROMPT
     val cleaned = place.replace(Regex("\\s+"), " ").trim().take(80)
-    return if (cleaned.isEmpty()) PROMPT
-    else "$PROMPT The photo may have been taken near $cleaned. Use that only as a hint, because gardens often have " +
+    return if (cleaned.isEmpty()) question
+    else "$question The photo may have been taken near $cleaned. Use that only as a hint, because gardens often have " +
         "plants from elsewhere."
 }
 
-fun plantRequest(jpegBase64: String, place: String): String {
+fun plantRequest(jpegsBase64: List<String>, place: String): String {
     fun text() = JSONObject().put("type", "string")
     val plant = JSONObject()
         .put("type", "object")
@@ -77,10 +85,12 @@ fun plantRequest(jpegBase64: String, place: String): String {
         .put("properties", JSONObject().put("plants", JSONObject().put("type", "array").put("items", plant)))
         .put("required", JSONArray(listOf("plants")))
         .put("additionalProperties", false)
-    val image = JSONObject().put("type", "image").put(
-        "source", JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", jpegBase64)
-    )
-    val content = JSONArray().put(image).put(JSONObject().put("type", "text").put("text", plantPrompt(place)))
+    val content = JSONArray()
+    for (data in jpegsBase64) {
+        val source = JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", data)
+        content.put(JSONObject().put("type", "image").put("source", source))
+    }
+    content.put(JSONObject().put("type", "text").put("text", plantPrompt(place, jpegsBase64.size)))
     return JSONObject()
         .put("model", MODEL)
         .put("max_tokens", 4096) // Includes the model's thinking.

@@ -45,11 +45,12 @@ class ClaudePlantsTest {
     }
 
     @Test
-    fun sendsTheImageBeforeTheQuestion() {
-        val request = JSONObject(plantRequest("QUJD", ""))
+    fun sendsImagesBeforeTheQuestion() {
+        val request = JSONObject(plantRequest(listOf("QUJD", "REVG"), ""))
         val content = request.getJSONArray("messages").getJSONObject(0).getJSONArray("content")
         assertEquals("QUJD", content.getJSONObject(0).getJSONObject("source").getString("data"))
-        assertEquals("text", content.getJSONObject(1).getString("type"))
+        assertEquals("REVG", content.getJSONObject(1).getJSONObject("source").getString("data"))
+        assertTrue("same plant" in content.getJSONObject(2).getString("text"))
         assertEquals("json_schema", request.getJSONObject("output_config").getJSONObject("format").getString("type"))
         assertFalse(request.has("temperature"))
     }
@@ -75,7 +76,7 @@ class ClaudePlantsTest {
         assertEquals("Flagstaff, Arizona", cityAndState("Flagstaff", "Coconino County", "Arizona"))
         assertEquals("Coconino County, Arizona", cityAndState(null, "Coconino County", "Arizona"))
         assertNull(cityAndState(null, " ", null))
-        assertFalse("near" in plantPrompt("  "))
-        assertTrue("taken near Flagstaff, Arizona. Use that only as a hint" in plantPrompt(" Flagstaff,\nArizona "))
+        assertFalse("near" in plantPrompt("  ", 1))
+        assertTrue("taken near Flagstaff, Arizona. Use that only as a hint" in plantPrompt(" Flagstaff,\nArizona ", 1))
     }
 }
