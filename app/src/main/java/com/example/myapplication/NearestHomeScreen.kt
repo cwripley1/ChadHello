@@ -48,6 +48,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -118,7 +119,7 @@ fun NearestHomeScreen(modifier: Modifier = Modifier) {
         ) { Text(if (searching) "Finding…" else "Find nearest home") }
         Text(
             "When you tap, sends your location to the City of Phoenix parcel map and Android's address service, " +
-                "and outside the Phoenix area to the federal school search.",
+                "and where the app has no zone map, to the federal school search.",
             style = MaterialTheme.typography.bodySmall
         )
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -261,15 +262,19 @@ private fun SchoolList(schools: List<HomeSchool>) {
     }
     val uriHandler = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        schools.forEach { (level, assigned, rating, nearest, stats) ->
+        districtText(schools)?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+        schools.forEach { (level, assigned, rating, nearest, stats, _, reach) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(level, style = MaterialTheme.typography.labelMedium)
                     Text(assigned?.name ?: nearest?.school?.name ?: "Not covered here")
-                    val note = if (assigned != null) assigned.note
-                    else nearest?.let { "Nearest (${miles(it.distanceMeters)}), not necessarily assigned" }
+                    val note = if (assigned != null) assigned.note else nearest?.let { nearestNote(level, reach, miles(it.distanceMeters)) }
                     note?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        val sure = assigned == null && reach == Reach.ONLY_IN_DISTRICT
+                        Text(
+                            it, style = MaterialTheme.typography.bodySmall,
+                            color = if (sure) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                        )
                     }
                     if (assigned != null || nearest != null) {
                         if (assigned != null || nearest?.school?.hasStateNumbers == true) {
@@ -309,7 +314,7 @@ private fun SchoolList(schools: List<HomeSchool>) {
         }
         if (schools.any { it.assigned == null && it.nearest != null }) {
             Text(
-                "Nearest public district schools in a straight line, from 2024-25 federal data. " +
+                "Districts and schools from 2024-25 federal data, with distances in a straight line. Charter schools aren't shown. " +
                     "Some may have closed or may not serve this address.",
                 style = MaterialTheme.typography.bodySmall
             )
@@ -347,7 +352,9 @@ private suspend fun findAddresses(context: Context): Results? {
         val finder = async { attempt { loadSchoolFinder(context) } }
         val homes = async {
             attempt {
-                nearestHomes(point).map { NearbyHome(it, finder.await().getOrThrow().schoolsFor(it.center)) }
+                nearestHomes(point)
+                    .map { home -> async { NearbyHome(home, finder.await().getOrThrow().schoolsAnywhere(home.center)) } }
+                    .awaitAll()
             }
         }
         val address = async {

@@ -27,7 +27,9 @@ data class SchoolLocation(
     val point: GeoPoint,
     val stats: SchoolStats,
     val state: String = "AZ",
-    val hasStateNumbers: Boolean = true
+    val hasStateNumbers: Boolean = true,
+    /** Blank in the offline list, which doesn't have it. */
+    val districtId: String = ""
 ) {
     /**
      * GreatSchools' list of public schools at one [level], nearest to this school first, so this one is at or near
