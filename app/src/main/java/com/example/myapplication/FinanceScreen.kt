@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -96,11 +97,13 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
     // Plain remember, so the password isn't written to the app's saved screen state.
     var backupPassword by remember { mutableStateOf<String?>(null) }
 
-    // Real banks never go through the server yet.
-    val useServer = state?.let { it.useServer && it.environment == PlaidEnvironment.SANDBOX } == true
+    // Compose can keep an old copy of a button's action, so the functions below read these when they run, not when they're drawn.
+    val signedIn by rememberUpdatedState(hasSession)
+    /** Real banks never go through the server yet. */
+    fun useServer() = state?.let { it.useServer && it.environment == PlaidEnvironment.SANDBOX } == true
     val banks = state?.let { saved ->
         saved.banks.filter { it.environment == saved.environment }.map { ShownBank(it.itemId, it.name, it.environment, onServer = false) }
-    }.orEmpty() + if (useServer && hasSession) serverBanks.map { ShownBank(it.id, it.name, PlaidEnvironment.SANDBOX, onServer = true) } else emptyList()
+    }.orEmpty() + if (useServer() && hasSession) serverBanks.map { ShownBank(it.id, it.name, PlaidEnvironment.SANDBOX, onServer = true) } else emptyList()
     val open = FinanceLock.unlocked || state?.let { it.banks.isEmpty() && !it.useServer } != false
 
     fun holder(bank: ShownBank): FinanceRepository = if (bank.onServer) server else plaid
@@ -138,10 +141,10 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                 problem = userMessage(e)
             }
             attempt { plaid.finishPending() }
-            if (hasSession) attempt { server.finishPending() }
+            if (signedIn) attempt { server.finishPending() }
             val saved = store.load()
             state = saved
-            val onServer = saved.useServer && saved.environment == PlaidEnvironment.SANDBOX && hasSession
+            val onServer = saved.useServer && saved.environment == PlaidEnvironment.SANDBOX && signedIn
             if (onServer) attempt {
                 val list = server.banks()
                 serverBanks = list.banks
@@ -231,8 +234,9 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
 
     fun link(kind: LinkKind) {
         signingIn = null
-        linkingOnServer = useServer
-        openPlaid { (if (useServer) server else plaid).startLink(kind) }
+        val onServer = useServer()
+        linkingOnServer = onServer
+        openPlaid { (if (onServer) server else plaid).startLink(kind) }
     }
 
     fun askToLink(kind: LinkKind) {
