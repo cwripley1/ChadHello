@@ -5,5 +5,23 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
+  "vars": {
+    // Public, and the same web client ID the app uses.
+    "GOOGLE_CLIENT_ID": "1009095876547-o0gcu9ngarn3r1pice04ll99nfv7gt7r.apps.googleusercontent.com"
+  },
+  // ALLOWED_SUBS is a Worker secret: the Google account IDs that may sign in, separated by commas.
+  // Without it, nobody can.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "chadhello",
+      // Not a secret.
+      "database_id": "7bfbf9a4-5d51-481a-be35-1dfa840fd087"
+    }
+  ],
+  "ratelimits": [
+    // Sign-in attempts per IP address per minute.
+    { "name": "SIGN_IN_LIMIT", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }
+  ],
   "observability": { "logs": { "enabled": true, "invocation_logs": false } }
 }
