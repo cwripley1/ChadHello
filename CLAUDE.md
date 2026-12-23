@@ -20,4 +20,4 @@ Before changing an area, read its README. Its rules count as much as the ones he
 ## Docs
 
 - Keep each fact in one place: the README closest to the code. Update it in the same pull request as the code.
-- Keep this file to rules for Claude, and link to the docs for everything else.
+- Keep this file to high-level rules for Claude, and link to the docs for everything else. CI fails if it's over 500 words.
