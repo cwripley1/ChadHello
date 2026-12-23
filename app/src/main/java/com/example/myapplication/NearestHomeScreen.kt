@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import java.util.Locale
@@ -64,7 +65,7 @@ private data class Results(
 )
 
 @Composable
-fun NearestHomeScreen(name: String?, onSignedIn: (String) -> Unit, onSignOut: () -> Unit, modifier: Modifier = Modifier) {
+fun NearestHomeScreen(name: String?, expired: Boolean, onSignedIn: suspend (SignedIn) -> Unit, onSignOut: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var searching by remember { mutableStateOf(false) }
@@ -106,7 +107,9 @@ fun NearestHomeScreen(name: String?, onSignedIn: (String) -> Unit, onSignOut: ()
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Greeting(name)
-        if (name == null) SignInButton(onSignedIn) else TextButton(onClick = onSignOut) { Text("Sign out") }
+        if (expired) Text("Your sign-in has expired. Please sign in again.", textAlign = TextAlign.Center)
+        if (name == null || expired) SignInButton(onSignedIn)
+        if (name != null) TextButton(onClick = onSignOut) { Text("Sign out") }
         ShareAppButton()
         UpdateCard()
         AddressSearch()

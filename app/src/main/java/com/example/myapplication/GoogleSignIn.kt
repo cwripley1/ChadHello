@@ -2,6 +2,7 @@ package com.example.myapplication
 
 import android.app.Activity
 import android.content.Context
+import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -14,24 +15,39 @@ import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /** Public, not a secret. Google matches it to this build's own Android client ID by package name and signing key. */
 private const val WEB_CLIENT_ID = "1009095876547-o0gcu9ngarn3r1pice04ll99nfv7gt7r.apps.googleusercontent.com"
 
-/**
- * Shows Google's account picker and returns the name to greet them by. Throws [GetCredentialException] if that fails.
- * Nothing verifies the ID token yet, so the name must not unlock anything.
- */
-suspend fun signInWithGoogle(activity: Activity): String {
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(GetSignInWithGoogleOption.Builder(WEB_CLIENT_ID).build())
-        .build()
+/** Signs in with Google, and with this app's server if it can. Throws [GetCredentialException] if Google fails. */
+suspend fun signInWithGoogle(activity: Activity): SignedIn = signIn(
+    SignInServer(),
+    // The kind of error only, in case its message holds something private.
+    onServerProblem = { Log.w("SignInServer", "Signed in without the server: ${it.javaClass.simpleName}") }
+) { nonce -> pickGoogleAccount(activity, nonce) }
+
+/** Shows Google's account picker. The app doesn't verify the ID token, so the name must not unlock anything. */
+private suspend fun pickGoogleAccount(activity: Activity, nonce: String?): GoogleAccount {
+    val option = GetSignInWithGoogleOption.Builder(WEB_CLIENT_ID).apply { nonce?.let { setNonce(it) } }.build()
+    val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
     val credential = CredentialManager.create(activity).getCredential(activity, request).credential
     check(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         "Unexpected kind of sign-in"
     }
     val account = GoogleIdTokenCredential.createFrom(credential.data)
-    return greetingName(account.givenName, account.displayName)
+    return GoogleAccount(greetingName(account.givenName, account.displayName), account.idToken)
+}
+
+/** Ends the session on the server. If that fails, it ends by itself, and this phone has already forgotten it. */
+suspend fun signOutOfServer(token: String) {
+    try {
+        SignInServer().signOut(token)
+    } catch (e: IOException) {
+        Log.w("SignInServer", "Couldn't end the session: ${e.javaClass.simpleName}")
+    }
 }
 
 /** Tells the phone's sign-in services to forget the choice, so the next sign-in asks again. */
@@ -58,18 +74,43 @@ fun signInProblem(e: Exception): String? = when (e) {
     else -> "Couldn't sign in. Check your connection and try again."
 }
 
-/** Remembers the signed-in name on this phone, or that the user skipped signing in. The file is left out of backups in res/xml. */
+/** True once a session has run out. False if there never was one, as for anyone the server doesn't accept. */
+fun hasExpired(expiresAt: Long?, nowSeconds: Long): Boolean = expiresAt != null && expiresAt <= nowSeconds
+
+/**
+ * Remembers the signed-in name and server session on this phone, or that the user skipped signing in.
+ * The session token is encrypted, and the file is left out of backups in res/xml.
+ */
 class AccountStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences("google_account", Context.MODE_PRIVATE)
+    private val cipher = PhoneCipher("server_session")
 
-    fun load(): String? = preferences.getString("name", null)
+    val name: String? get() = preferences.getString("name", null)
 
-    fun save(name: String) = preferences.edit().putString("name", name).apply()
+    val sessionExpired: Boolean
+        get() = hasExpired(
+            if (preferences.contains("session_expires")) preferences.getLong("session_expires", 0) else null,
+            System.currentTimeMillis() / 1000
+        )
+
+    /** Replaces any earlier sign-in. */
+    suspend fun save(account: SignedIn) = withContext(Dispatchers.IO) {
+        val session = account.session
+        // If this phone can't encrypt it, go without a session rather than save it in the open.
+        val encrypted = session?.let { runCatching { cipher.encrypt(it.token) }.getOrNull() }
+        preferences.edit().clear().putString("name", account.name).apply {
+            if (session != null && encrypted != null) putString("session", encrypted).putLong("session_expires", session.expiresAt)
+        }.apply()
+    }
 
     val skipped: Boolean get() = preferences.getBoolean("skipped", false)
 
     fun skip() = preferences.edit().putBoolean("skipped", true).apply()
 
-    /** Forgets both, so the app starts with the sign-in screen again. */
-    fun clear() = preferences.edit().clear().apply()
+    /** Forgets everything, so the app starts with the sign-in screen again. Returns a way to read the old session token, if any. */
+    fun clear(): suspend () -> String? {
+        val encrypted = preferences.getString("session", null)
+        preferences.edit().clear().apply()
+        return { encrypted?.let { withContext(Dispatchers.IO) { runCatching { cipher.decrypt(it) }.getOrNull() } } }
+    }
 }

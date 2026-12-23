@@ -44,12 +44,14 @@ fun AppStart() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { AccountStore(context) }
-    var name by remember { mutableStateOf(store.load()) }
+    var name by remember { mutableStateOf(store.name) }
+    var expired by remember { mutableStateOf(store.sessionExpired) }
     var skipped by remember { mutableStateOf(store.skipped) }
 
-    fun signedIn(account: String) {
+    suspend fun signedIn(account: SignedIn) {
         store.save(account)
-        name = account
+        name = account.name
+        expired = false
     }
 
     if (name == null && !skipped) {
@@ -58,17 +60,19 @@ fun AppStart() {
             skipped = true
         })
     } else {
-        AppScreen(name, onSignedIn = ::signedIn, onSignOut = {
-            store.clear()
+        AppScreen(name, expired, onSignedIn = ::signedIn, onSignOut = {
+            val oldToken = store.clear()
             name = null
+            expired = false
             skipped = false
             scope.launch { signOutOfGoogle(context) }
+            scope.launch { oldToken()?.let { signOutOfServer(it) } }
         })
     }
 }
 
 @Composable
-private fun SignInScreen(onSignedIn: (String) -> Unit, onSkip: () -> Unit) {
+private fun SignInScreen(onSignedIn: suspend (SignedIn) -> Unit, onSkip: () -> Unit) {
     Surface(Modifier.fillMaxSize()) {
         Column(
             Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -79,7 +83,7 @@ private fun SignInScreen(onSignedIn: (String) -> Unit, onSkip: () -> Unit) {
             SignInButton(onSignedIn)
             TextButton(onClick = onSkip) { Text("Skip for now") }
             Text(
-                "Signing in is optional. The app keeps only your name, on this phone.",
+                "Signing in is optional. ChadHello's server checks it, but never saves your name or email.",
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center
             )
@@ -89,7 +93,7 @@ private fun SignInScreen(onSignedIn: (String) -> Unit, onSkip: () -> Unit) {
 
 /** Signs in with Google and shows what went wrong, if anything. */
 @Composable
-fun SignInButton(onSignedIn: (String) -> Unit, modifier: Modifier = Modifier) {
+fun SignInButton(onSignedIn: suspend (SignedIn) -> Unit, modifier: Modifier = Modifier) {
     val activity = LocalActivity.current ?: return
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }

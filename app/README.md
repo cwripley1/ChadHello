@@ -8,7 +8,7 @@ Keys and bank tokens are encrypted on the phone by `PhoneCipher.kt`. These prefe
 
 | File | Holds |
 |---|---|
-| `google_account` | The signed-in person's name |
+| `google_account` | The signed-in person's name, and their server session |
 | `claude_key` | The Claude and Pl@ntNet keys, saved by `ApiKeyStore.kt` |
 | `finance` | Plaid keys and bank tokens |
 
@@ -16,10 +16,12 @@ The backup rules in `src/main/res/xml/` list these files by name, so rename both
 
 ## Google sign-in
 
-`GoogleSignIn.kt` uses Android's Credential Manager. Signing in only adds a greeting for now.
+`GoogleSignIn.kt` uses Android's Credential Manager, then `SignInServer.kt` signs in to the [server](../server/README.md). For now, signing in only adds a greeting and a server session.
 
 - **It's optional.** Keep the skip button, and lock nothing behind signing in.
-- **The name is only for display.** The app doesn't check Google's ID token, so never use the name to decide what someone can see. Only the name is saved, never the token.
+- **It works without the server.** If the server is down or doesn't accept the account, the person is still signed in to the app, without a session. They get one by signing out and in again once the server accepts them.
+- **Sessions run out.** The server decides when. The app checks at launch and asks the person to sign in again, but keeps their name and everything else working.
+- **The name is only for display.** The app doesn't check Google's ID token, so never use the name to decide what someone can see. Save the name and the encrypted server session, never Google's token.
 - **Each build has its own Android client ID** in the HelloChad Google Cloud project, matched by app ID and signing key. The app itself asks with the web client ID. Client IDs are public, but the web client's secret is not and isn't needed here.
 - **Google reports some setup mistakes as "cancelled"**, such as a wrong signing key. `signInProblem` catches the known one.
 
