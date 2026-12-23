@@ -14,7 +14,7 @@ Today the phone talks straight to each outside service: map and address services
 
 ## Run the app
 
-These commands are for Windows PowerShell, from the project root. You need Android Studio, and a phone connected with USB or wireless debugging.
+These commands are for Windows PowerShell, from the project root. You need Android Studio, and an Android phone connected with wireless debugging or USB. Turn either one on in the phone's Developer options.
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
@@ -23,7 +23,7 @@ $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell am start -n io.github.cwripley1.chadhello.debug/com.example.myapplication.MainActivity
 ```
 
-If no phone is found, run `adb devices`; yours should be listed as `device`. If the phone is locked, the app opens behind the lock screen.
+`adb` is in the `platform-tools` folder shown above. If no phone is found, run `adb devices`; yours should be listed as `device`. If the phone is locked, the app opens behind the lock screen.
 
 There are three builds, and they can sit side by side on one phone:
 
@@ -35,10 +35,10 @@ There are three builds, and they can sit side by side on one phone:
 
 ### Without a phone
 
-Start the emulator in the background:
+Create a virtual phone in Android Studio's Device Manager, then start it in the background with its name. `emulator.exe -list-avds` lists the names.
 
 ```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd Medium_Phone_API_37.0 -no-window -no-audio -read-only -no-snapshot-save -port 5580
+& "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd <name> -no-window -no-audio -read-only -no-snapshot-save -port 5580
 ```
 
 - It's ready when `adb -s emulator-5580 shell getprop sys.boot_completed` prints 1. Stop it with `adb -s emulator-5580 emu kill`.

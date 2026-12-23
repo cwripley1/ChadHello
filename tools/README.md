@@ -7,7 +7,7 @@ These scripts build the school files in `app/src/main/assets/`. Each script's op
 | `school_zones.txt` | Kyrene's 2027-28 boundary maps | `build_school_zones.py` |
 | `school_locations.csv` | Federal (NCES) and state data for Phoenix-area schools | `build_school_locations.py` |
 | `arizona_schools.csv` | State math and lunch numbers for all of Arizona | `build_school_locations.py` |
-| `school_ratings.csv` | GreatSchools scores | By hand, from the home-search skill |
+| `school_ratings.csv` | GreatSchools scores | By hand |
 
 Don't edit the generated files by hand, and don't commit Kyrene's map images.
 
@@ -15,7 +15,7 @@ Don't edit the generated files by hand, and don't commit Kyrene's map images.
 
 **Zones**
 1. Run `build_school_zones.py`.
-2. Update `school_zone_points.csv` in the app's test resources. It holds the expected schools at arbitrary points, from the home-search skill's own lookup.
+2. Update `school_zone_points.csv` in the app's test resources. It holds the expected schools at arbitrary points. Look them up separately from this script, so the test can catch its mistakes.
 
 **School numbers**
 1. Change the years in `build_school_locations.py`, and the matching school and district years in `NationalSchools.kt`. Keep the filters in those two files the same as well.
