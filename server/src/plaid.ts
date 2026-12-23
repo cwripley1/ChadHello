@@ -18,29 +18,104 @@ export class PlaidError extends Error {
 
 export const looksLikePlaidKey = (key: unknown): key is string => typeof key === "string" && /^[A-Za-z0-9]{20,64}$/.test(key);
 
-/** Throws [PlaidError] if Plaid doesn't accept the keys. */
-export async function checkKeys(keys: PlaidKeys, environment: PlaidEnvironment): Promise<void> {
-  await post(keys, environment, "/institutions/get", { count: 1, offset: 0, country_codes: ["US"] });
+export type LinkKind = "bank" | "brokerage";
+
+/** The bank must support the first. Plaid adds the second where it can, so one link covers both. */
+const PRODUCTS: Record<LinkKind, [string, string]> = { bank: ["transactions", "investments"], brokerage: ["investments", "transactions"] };
+
+/** How far back the transaction list goes. */
+const TRANSACTION_DAYS = 30;
+
+type Reply = Record<string, unknown>;
+
+/** Calls Plaid with one person's keys. Every call throws [PlaidError] if Plaid says no. */
+export class PlaidClient {
+  constructor(private readonly keys: PlaidKeys, private readonly environment: PlaidEnvironment) {}
+
+  async checkKeys(): Promise<void> {
+    await this.post("/institutions/get", { count: 1, offset: 0, country_codes: ["US"] });
+  }
+
+  /** A one-time token that opens Plaid's linking screen on the phone. */
+  linkToken(user: string, packageName: string, kind: LinkKind): Promise<string> {
+    const [product, extra] = PRODUCTS[kind];
+    return this.createLinkToken(user, packageName, {
+      products: [product],
+      required_if_supported_products: [extra],
+      // The most Plaid allows. It can't be raised later.
+      transactions: { days_requested: 730 },
+    });
+  }
+
+  /** The same, for signing in again at a linked bank, which doesn't use up another link. Plaid doesn't allow products here. */
+  signInToken(user: string, packageName: string, accessToken: string): Promise<string> {
+    return this.createLinkToken(user, packageName, { access_token: accessToken });
+  }
+
+  private async createLinkToken(user: string, packageName: string, options: Reply): Promise<string> {
+    const reply = await this.post("/link/token/create", {
+      client_name: "ChadHello",
+      language: "en",
+      country_codes: ["US"],
+      user: { client_user_id: user },
+      android_package_name: packageName,
+      ...options,
+    });
+    return text(reply.link_token);
+  }
+
+  /** Trades a finished link for the token that reads the bank. */
+  async exchange(publicToken: string): Promise<{ itemId: string; accessToken: string }> {
+    const reply = await this.post("/item/public_token/exchange", { public_token: publicToken });
+    return { itemId: text(reply.item_id), accessToken: text(reply.access_token) };
+  }
+
+  accounts(accessToken: string): Promise<Reply> {
+    return this.post("/accounts/get", { access_token: accessToken });
+  }
+
+  transactions(accessToken: string): Promise<Reply> {
+    const day = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
+    return this.post("/transactions/get", {
+      access_token: accessToken,
+      start_date: day(TRANSACTION_DAYS),
+      end_date: day(0),
+      options: { count: 500, offset: 0 },
+    });
+  }
+
+  holdings(accessToken: string): Promise<Reply> {
+    return this.post("/investments/holdings/get", { access_token: accessToken });
+  }
+
+  async remove(accessToken: string): Promise<void> {
+    await this.post("/item/remove", { access_token: accessToken });
+  }
+
+  private async post(path: string, body: Reply): Promise<Reply> {
+    const response = await fetch(HOSTS[this.environment] + path, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Plaid-Version": "2020-09-14",
+        "PLAID-CLIENT-ID": this.keys.clientId,
+        "PLAID-SECRET": this.keys.secret,
+      },
+      body: JSON.stringify(body),
+      redirect: "manual", // Never pass the keys along to another address.
+      signal: AbortSignal.timeout(20_000),
+    });
+    const reply = await response.json<Reply | null>().catch(() => null);
+    if (response.status === 200 && reply) return reply;
+    const code = reply?.error_code;
+    // Only something shaped like a code, so nothing private can end up in a log.
+    throw new PlaidError(typeof code === "string" && /^[A-Z_]{1,60}$/.test(code) ? code : `HTTP_${response.status}`);
+  }
 }
 
-async function post(keys: PlaidKeys, environment: PlaidEnvironment, path: string, body: unknown): Promise<unknown> {
-  const response = await fetch(HOSTS[environment] + path, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Plaid-Version": "2020-09-14",
-      "PLAID-CLIENT-ID": keys.clientId,
-      "PLAID-SECRET": keys.secret,
-    },
-    body: JSON.stringify(body),
-    redirect: "manual", // Never pass the keys along to another address.
-    signal: AbortSignal.timeout(20_000),
-  });
-  const reply = await response.json<{ error_code?: unknown } | null>().catch(() => null);
-  if (response.status === 200 && reply) return reply;
-  const code = reply?.error_code;
-  // Only something shaped like a code, so nothing private can end up in a log.
-  throw new PlaidError(typeof code === "string" && /^[A-Z_]{1,60}$/.test(code) ? code : `HTTP_${response.status}`);
+function text(value: unknown): string {
+  if (typeof value !== "string" || !value) throw new PlaidError("UNEXPECTED_REPLY");
+  return value;
 }
 
 const context = (sub: string, environment: PlaidEnvironment) => ["plaid_keys", sub, environment];
