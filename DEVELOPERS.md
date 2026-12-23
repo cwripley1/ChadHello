@@ -1,11 +1,11 @@
 # Developer guide
 
-ChadHello is an Android app that helps with three things: finding nearby homes and their schools, naming plants from photos, and seeing bank accounts in one place. A small server is being built so bank keys can move off the phone. The app doesn't use it yet.
+ChadHello is an Android app that helps with three things: finding nearby homes and their schools, naming plants from photos, and seeing bank accounts in one place. A small server is being built so bank keys can move off the phone. The app uses it only for signing in so far.
 
 | Folder | What's in it | Read more |
 |---|---|---|
 | `app/` | The Android app, in Kotlin and Jetpack Compose | [App](app/README.md) |
-| `server/` | The sign-in server, in TypeScript on Cloudflare Workers | [Server](server/README.md) |
+| `server/` | The sign-in and Plaid server, in TypeScript on Cloudflare Workers | [Server](server/README.md) |
 | `server/migrations/` | The server's database tables | [Database](server/migrations/README.md) |
 | `tools/` | Python scripts that build the app's school data | [School data](tools/README.md) |
 | `.github/workflows/` | Tests, app releases and server deployment | [Shipping](#shipping) |

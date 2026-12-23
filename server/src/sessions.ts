@@ -52,6 +52,7 @@ export async function endSession(db: D1Database, token: string): Promise<void> {
 export async function deleteUser(db: D1Database, sub: string): Promise<void> {
   await db.batch([
     db.prepare("DELETE FROM sessions WHERE user_sub = ?").bind(sub),
+    db.prepare("DELETE FROM plaid_keys WHERE user_sub = ?").bind(sub),
     db.prepare("DELETE FROM users WHERE sub = ?").bind(sub),
   ]);
 }
