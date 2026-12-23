@@ -55,13 +55,9 @@ When the phone isn't reachable, use the emulator on this PC. Start it in the bac
 
 ## Server
 
-`server/` is a Cloudflare Worker with a D1 (SQLite) database. The app doesn't use it yet. `src/index.ts` has the endpoints, `src/google.ts` checks Google's ID token, and `src/sessions.ts` has all the database queries. In `server/`, run `npm ci` once, then `npm run check` and `npm test`. `npm run dev` runs it on this PC.
+`server/` is a small Cloudflare Worker. So far it only has a health check, and the app doesn't use it yet. In `server/`, run `npm ci` once, then `npm run check` and `npm test`. `npm run dev` runs it on this PC.
 
 - Merging a change to `server/` to `main` tests it and puts it online through `.github/workflows/server.yml`. It doesn't publish an app release. Merge a server change before the app change that needs it.
-- Signing in takes a one-time nonce from `POST /auth/nonce`, which must come back inside the ID token sent to `POST /auth/google`.
-- Only accounts in the `ALLOWED_SUBS` Worker secret get a session. If it's missing, nobody does. Friends' sign-in to the app itself doesn't depend on it.
-- Store only the hash of a session token, and only the `sub` for a user, never a name or email. Never log a token, or an error message that could hold one.
-- Never edit a migration that has reached `main`. Add a new one, and keep it working with the server code already online, because the database changes first.
 
 ## Botany
 
