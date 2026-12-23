@@ -1,6 +1,6 @@
 # Server
 
-A small Cloudflare Worker that checks Google sign-ins, remembers who is signed in, and talks to Plaid for the Finance tab. It's online at `https://chadhello.cwripley1.workers.dev`. The app uses it only for signing in so far.
+A small Cloudflare Worker that checks Google sign-ins, remembers who is signed in, and talks to Plaid for the Finance tab. It's online at `https://chadhello.cwripley1.workers.dev`. The app uses it for signing in, and for fake banks if someone turns that on.
 
 ## How signing in works
 

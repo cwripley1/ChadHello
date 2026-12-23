@@ -128,6 +128,12 @@ fun plaidError(status: Int, reply: String): Exception {
     return PlaidException(code, message)
 }
 
+/** Plaid's error when only its code is known, as from this app's server. */
+fun plaidProblem(code: String): PlaidException {
+    val known = plaidError(400, JSONObject().put("error_code", code).toString())
+    return PlaidException(code, known.message.orEmpty().takeUnless { it.startsWith("Plaid returned") } ?: "Plaid couldn't do that ($code). Try again in a few minutes.")
+}
+
 /** Android's optString turns a JSON null into the word "null". */
 private fun JSONObject.textOrNull(name: String): String? =
     if (isNull(name)) null else optString(name).takeIf { it.isNotBlank() }

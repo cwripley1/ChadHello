@@ -103,7 +103,7 @@ class PhoneFinanceRepository(private val store: FinanceStore, private val packag
     suspend fun finishPending() = withContext(NonCancellable + Dispatchers.IO) {
         finishing.withLock {
             val state = store.load()
-            state.pending.forEach { link ->
+            state.pending.filterNot { it.onServer }.forEach { link ->
                 try {
                     val bank = client(state, link.environment).exchange(link)
                     store.update { it.withBank(link, bank) }

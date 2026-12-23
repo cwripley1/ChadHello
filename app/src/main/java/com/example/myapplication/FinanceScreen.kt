@@ -63,20 +63,26 @@ private const val MAX_BACKUP_BYTES = 1_000_000
 
 private sealed interface Dialog {
     data class ConfirmLink(val kind: LinkKind) : Dialog
-    data class ConfirmRemove(val bank: LinkedBank) : Dialog
+    data class ConfirmRemove(val bank: ShownBank) : Dialog
     data object ConfirmStartOver : Dialog
     data object NewPassword : Dialog
     data class OldPassword(val file: Uri) : Dialog
 }
 
+/** A linked bank on the screen. [onServer] says who holds its token: the server or this phone. */
+private data class ShownBank(val id: String, val name: String, val environment: PlaidEnvironment, val onServer: Boolean)
+
+/** [hasSession] is true while the user is signed in to this app's server. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FinanceScreen(modifier: Modifier = Modifier) {
+fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { FinanceStore(context) }
     val plaid = remember { PhoneFinanceRepository(store, context.packageName) }
+    val server = remember { ServerFinanceRepository(context.packageName, AccountStore(context)::sessionToken, store::update) }
     var state by remember { mutableStateOf<FinanceState?>(null) }
+    var serverBanks by remember { mutableStateOf<List<ServerBank>>(emptyList()) }
     var unreadable by remember { mutableStateOf(false) }
     var data by remember { mutableStateOf<Map<String, BankData>>(emptyMap()) }
     var busy by remember { mutableStateOf(false) }
@@ -86,11 +92,18 @@ fun FinanceScreen(modifier: Modifier = Modifier) {
     var dialog by remember { mutableStateOf<Dialog?>(null) }
     // Survives Android closing the app while the user is at their bank.
     var signingIn by rememberSaveable { mutableStateOf<String?>(null) }
+    var linkingOnServer by rememberSaveable { mutableStateOf(false) }
     // Plain remember, so the password isn't written to the app's saved screen state.
     var backupPassword by remember { mutableStateOf<String?>(null) }
 
-    val banks = state?.let { saved -> saved.banks.filter { it.environment == saved.environment } }.orEmpty()
-    val open = FinanceLock.unlocked || state?.banks.isNullOrEmpty()
+    // Real banks never go through the server yet.
+    val useServer = state?.let { it.useServer && it.environment == PlaidEnvironment.SANDBOX } == true
+    val banks = state?.let { saved ->
+        saved.banks.filter { it.environment == saved.environment }.map { ShownBank(it.itemId, it.name, it.environment, onServer = false) }
+    }.orEmpty() + if (useServer && hasSession) serverBanks.map { ShownBank(it.id, it.name, PlaidEnvironment.SANDBOX, onServer = true) } else emptyList()
+    val open = FinanceLock.unlocked || state?.let { it.banks.isEmpty() && !it.useServer } != false
+
+    fun holder(bank: ShownBank): FinanceRepository = if (bank.onServer) server else plaid
 
     /** Runs one action at a time and shows what went wrong, if anything. [always] is for work that can't be dropped. */
     fun run(always: Boolean = false, action: suspend () -> Unit) {
@@ -116,18 +129,29 @@ fun FinanceScreen(modifier: Modifier = Modifier) {
     suspend fun refresh() {
         refreshing = true
         try {
-            try {
-                plaid.finishPending()
+            /** The banks that are already linked can still load if this fails. */
+            suspend fun attempt(action: suspend () -> Unit) = try {
+                action()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // The banks that are already linked can still load.
                 problem = userMessage(e)
             }
+            attempt { plaid.finishPending() }
+            if (hasSession) attempt { server.finishPending() }
             val saved = store.load()
             state = saved
+            val onServer = saved.useServer && saved.environment == PlaidEnvironment.SANDBOX && hasSession
+            if (onServer) attempt {
+                val list = server.banks()
+                serverBanks = list.banks
+                if (list.unfinished.isNotEmpty()) problem = "Still linking ${list.unfinished.joinToString()}. Pull down to try again."
+                if (list.expired.isNotEmpty()) problem = "Linking ${list.expired.joinToString()} took too long to finish. You'll need to link it again."
+            }
             val current = saved.banks.filter { it.environment == saved.environment }
-            data = current.map { bank -> scope.async { bank.itemId to plaid.load(bank.itemId) } }.awaitAll().toMap()
+            val loading = current.map { bank -> scope.async { bank.itemId to plaid.load(bank.itemId) } } +
+                if (onServer) serverBanks.map { bank -> scope.async { bank.id to server.load(bank.id) } } else emptyList()
+            data = loading.awaitAll().toMap()
         } finally {
             refreshing = false
         }
@@ -146,9 +170,9 @@ fun FinanceScreen(modifier: Modifier = Modifier) {
     }
 
     // Loads the banks once they're unlocked, and again after switching between fake and real ones.
-    LaunchedEffect(state?.environment, FinanceLock.unlocked, state == null) {
+    LaunchedEffect(state?.environment, FinanceLock.unlocked, state == null, state?.useServer, hasSession) {
         val saved = state ?: return@LaunchedEffect
-        if (saved.pending.isNotEmpty() || (FinanceLock.unlocked && saved.banks.isNotEmpty())) run { refresh() }
+        if (saved.pending.isNotEmpty() || (FinanceLock.unlocked && (saved.banks.isNotEmpty() || saved.useServer))) run { refresh() }
     }
 
     DisposableEffect(context) {
@@ -173,7 +197,8 @@ fun FinanceScreen(modifier: Modifier = Modifier) {
                 // Dropping this would waste a real link.
                 run(always = true) {
                     if (bankId == null) {
-                        plaid.finishLink(result.publicToken, result.metadata.institution?.name ?: "Bank")
+                        val holder = if (linkingOnServer) server else plaid
+                        holder.finishLink(result.publicToken, result.metadata.institution?.name ?: "Bank")
                     }
                     refresh()
                 }
@@ -206,7 +231,8 @@ fun FinanceScreen(modifier: Modifier = Modifier) {
 
     fun link(kind: LinkKind) {
         signingIn = null
-        openPlaid { plaid.startLink(kind) }
+        linkingOnServer = useServer
+        openPlaid { (if (useServer) server else plaid).startLink(kind) }
     }
 
     fun askToLink(kind: LinkKind) {
@@ -215,6 +241,21 @@ fun FinanceScreen(modifier: Modifier = Modifier) {
             !hasScreenLock(context) -> problem = "Set a screen lock on this phone first. Finance uses it to protect your accounts."
             saved.environment == PlaidEnvironment.PRODUCTION -> dialog = Dialog.ConfirmLink(kind)
             else -> link(kind)
+        }
+    }
+
+    /** Sends the Sandbox keys to the server, only when the user asks. */
+    fun startUsingServer() {
+        val saved = state ?: return
+        if (!hasScreenLock(context)) {
+            problem = "Set a screen lock on this phone first. Finance uses it to protect your accounts."
+            return
+        }
+        run {
+            server.saveKeys(saved)
+            // Finance is already open, so don't lock it because it now has something to protect.
+            FinanceLock.unlock()
+            state = store.update { it.copy(useServer = true) }
         }
     }
 
@@ -261,17 +302,17 @@ fun FinanceScreen(modifier: Modifier = Modifier) {
                         Text("Test mode: these banks and amounts are fake.", color = MaterialTheme.colorScheme.primary)
                     }
                     if (banks.isNotEmpty()) {
-                        TotalCard(banks.mapNotNull { data[it.itemId] })
+                        TotalCard(banks.mapNotNull { data[it.id] })
                         banks.forEach { bank ->
                             BankCard(
-                                bank, data[bank.itemId], busy,
+                                bank, data[bank.id], busy,
                                 onSignIn = {
-                                    openPlaid { plaid.startSignIn(bank.itemId).also { signingIn = bank.itemId } }
+                                    openPlaid { holder(bank).startSignIn(bank.id).also { signingIn = bank.id } }
                                 },
                                 onRemove = { dialog = Dialog.ConfirmRemove(bank) }
                             )
                         }
-                        TransactionsCard(banks.mapNotNull { data[it.itemId] })
+                        TransactionsCard(banks.mapNotNull { data[it.id] })
                     }
                     PlaidSetup(
                         saved, busy,
@@ -285,6 +326,13 @@ fun FinanceScreen(modifier: Modifier = Modifier) {
                     )
                     if (saved.packageReady && saved.secret(saved.environment).isNotEmpty() && setupStep(saved) != SetupStep.SANDBOX) {
                         LinkCard(saved, busy, ::askToLink)
+                    }
+                    if (saved.packageReady && saved.environment == PlaidEnvironment.SANDBOX && (hasSession || saved.useServer)) {
+                        ServerCard(
+                            saved.useServer, hasSession, busy,
+                            onStart = ::startUsingServer,
+                            onStop = { run { state = store.update { it.copy(useServer = false) } } }
+                        )
                     }
                     if (setupStep(saved) != SetupStep.ACCOUNT) {
                         OptionsCard(
@@ -325,8 +373,9 @@ fun FinanceScreen(modifier: Modifier = Modifier) {
             onConfirm = {
                 dialog = null
                 run {
-                    plaid.remove(shown.bank.itemId)
-                    data = data - shown.bank.itemId
+                    holder(shown.bank).remove(shown.bank.id)
+                    data = data - shown.bank.id
+                    serverBanks = serverBanks.filter { it.id != shown.bank.id }
                     state = store.load()
                 }
             },
@@ -335,7 +384,8 @@ fun FinanceScreen(modifier: Modifier = Modifier) {
         Dialog.ConfirmStartOver -> ConfirmDialog(
             title = "Erase everything in Finance?",
             text = "This deletes your Plaid keys and linked banks from this phone. Real links you've used stay used, " +
-                "and without a backup you'd have to link those banks again.",
+                "and without a backup you'd have to link those banks again." +
+                if (state?.useServer == true) " Fake banks on your server stay there." else "",
             action = "Erase",
             onConfirm = {
                 dialog = null
@@ -457,8 +507,9 @@ private fun TotalCard(data: List<BankData>) {
 }
 
 @Composable
-private fun BankCard(bank: LinkedBank, data: BankData?, busy: Boolean, onSignIn: () -> Unit, onRemove: () -> Unit) {
+private fun BankCard(bank: ShownBank, data: BankData?, busy: Boolean, onSignIn: () -> Unit, onRemove: () -> Unit) {
     SectionCard(bank.name) {
+        if (bank.onServer) Small("On your server")
         if (data == null) Small("Not loaded yet. Pull down to refresh.")
         else {
             if (data.needsSignIn) {
@@ -523,6 +574,22 @@ private fun LinkCard(state: FinanceState, busy: Boolean, onLink: (LinkKind) -> U
             Small("Some banks and brokers, such as Schwab, can take a few days to turn on, and Fidelity may need a request.")
             TextButton(onClick = { uriHandler.openUri(MISSING_BANK_PAGE) }) { Text("Check a missing bank") }
         } else Small("Sign in with user_good and pass_good. Never type a real bank password in test mode.")
+    }
+}
+
+@Composable
+private fun ServerCard(on: Boolean, hasSession: Boolean, busy: Boolean, onStart: () -> Unit, onStop: () -> Unit) {
+    SectionCard("Your server") {
+        when {
+            !on -> {
+                Text("Keep fake banks on your server instead of this phone, to try it out before moving real ones.")
+                Small("This sends your Plaid Sandbox keys to your server, which encrypts them. Your Production keys and real banks stay on this phone.")
+                Button(enabled = !busy, onClick = onStart) { Text(if (busy) "Checking…" else "Use my server") }
+            }
+            !hasSession -> Text(SIGN_IN_AGAIN, color = MaterialTheme.colorScheme.error)
+            else -> Text("New fake banks are linked through your server. Real banks stay on this phone.")
+        }
+        if (on) TextButton(enabled = !busy, onClick = onStop) { Text("Stop using my server") }
     }
 }
 

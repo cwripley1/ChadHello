@@ -16,7 +16,7 @@ The backup rules in `src/main/res/xml/` list these files by name, so rename both
 
 ## Google sign-in
 
-`GoogleSignIn.kt` uses Android's Credential Manager, then `SignInServer.kt` signs in to the [server](../server/README.md). For now, signing in only adds a greeting and a server session.
+`GoogleSignIn.kt` uses Android's Credential Manager, then `SignInServer.kt` signs in to the [server](../server/README.md). Signing in adds a greeting, and a server session that Finance can use.
 
 - **It's optional.** Keep the skip button, and lock nothing behind signing in.
 - **It works without the server.** If the server is down or doesn't accept the account, the person is still signed in to the app, without a session. They get one by signing out and in again once the server accepts them.
@@ -85,10 +85,18 @@ Up to 5 photos of one plant go to two services. Pl@ntNet (`PlantNet.kt`) gives i
 
 ## Finance
 
-Shows bank, card and investment accounts through Plaid. For now the phone calls Plaid directly, with each user's own keys. Later the keys and tokens will move to the [server](../server/README.md).
+Shows bank, card and investment accounts through Plaid, with each user's own keys. There are two ways to reach it, and both can be in use at once:
+
+| | Calls Plaid from | Used for |
+|---|---|---|
+| `PhoneFinanceRepository` | The phone | Real banks, and everything for anyone without a server session |
+| `ServerFinanceRepository` | The [server](../server/README.md) | Fake banks, once someone signed in taps **Use my server** |
+
+Real banks will move to the server later.
 
 - **Never ship a shared Plaid key.** Plaid says not to create link tokens or keep access tokens in a mobile app. It's only acceptable here because everyone uses their own keys.
-- **Keep Plaid calls behind `FinanceRepository.kt`.** It never hands out tokens, so a server version can replace it later.
+- **Keep Plaid calls behind the `FinanceRepository` interface.** It never hands out tokens, so the screen doesn't care who holds them.
+- **Send keys to the server only when the user asks,** and never the Production ones yet.
 - **Never lose a linked bank.** Plaid's free Trial allows 10 real banks ever, and removing one doesn't give its place back. Save the public token before exchanging it, never drop a finished link, and never delete saved data just because it can't be decrypted.
 - **Don't save balances or transactions.** They stay in memory.
 - **Backups:** `TokenBackup.kt` makes a password-protected file without the Plaid keys. Keep it able to read version 1 files.
