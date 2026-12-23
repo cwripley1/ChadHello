@@ -90,7 +90,7 @@ Shows bank, card and investment accounts through Plaid, with each user's own key
 | | Calls Plaid from | Used for |
 |---|---|---|
 | `PhoneFinanceRepository` | The phone | Real banks, and everything for anyone without a server session |
-| `ServerFinanceRepository` | The [server](../server/README.md) | Fake banks, once someone signed in taps **Use my server** |
+| `ServerFinanceRepository` | The [server](../server/README.md) | Fake banks, once someone signed in turns on **Link fake banks through my server** |
 
 Real banks will move to the server later.
 

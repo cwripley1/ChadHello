@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -22,6 +23,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -39,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -322,8 +325,7 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                     if (saved.packageReady && saved.environment == PlaidEnvironment.SANDBOX && (hasSession || saved.useServer)) {
                         ServerCard(
                             saved.useServer, hasSession, busy,
-                            onStart = ::startUsingServer,
-                            onStop = { run { state = store.update { it.copy(useServer = false) } } }
+                            onChange = { on -> if (on) startUsingServer() else run { state = store.update { it.copy(useServer = false) } } }
                         )
                     }
                     PlaidSetup(
@@ -582,19 +584,22 @@ private fun LinkCard(state: FinanceState, busy: Boolean, onLink: (LinkKind) -> U
     }
 }
 
+/** Chooses where new fake banks go. Says what turning it on sends, because that's when the keys leave the phone. */
 @Composable
-private fun ServerCard(on: Boolean, hasSession: Boolean, busy: Boolean, onStart: () -> Unit, onStop: () -> Unit) {
-    SectionCard("Your server") {
-        when {
-            !on -> {
-                Text("Keep fake banks on your server instead of this phone, to try it out before moving real ones.")
-                Small("This sends your Plaid Sandbox keys to your server, which encrypts them. Your Production keys and real banks stay on this phone.")
-                Button(enabled = !busy, onClick = onStart) { Text(if (busy) "Checking…" else "Use my server") }
+private fun ServerCard(on: Boolean, hasSession: Boolean, busy: Boolean, onChange: (Boolean) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().toggleable(on, enabled = !busy, role = Role.Switch, onValueChange = onChange),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Link fake banks through my server", Modifier.weight(1f))
+                Switch(checked = on, onCheckedChange = null, enabled = !busy)
             }
-            !hasSession -> Text(SIGN_IN_AGAIN, color = MaterialTheme.colorScheme.error)
-            else -> Text("New fake banks are linked through your server. Real banks stay on this phone.")
+            if (!on) Small("Sends your Sandbox keys to your server.")
+            else if (!hasSession) Text(SIGN_IN_AGAIN, color = MaterialTheme.colorScheme.error)
         }
-        if (on) TextButton(enabled = !busy, onClick = onStop) { Text("Stop using my server") }
     }
 }
 

@@ -145,7 +145,7 @@ class ServerFinanceRepositoryTest {
         replies += 400 to """{"error":"invalid_keys"}"""
         assertTrue(failure(PlaidException::class.java) { repository.saveKeys(state) }.contains("didn't accept your keys"))
         replies += 409 to """{"error":"no_keys"}"""
-        assertTrue(failure(ServiceException::class.java) { repository.startLink(LinkKind.BANK) }.contains("Stop using my server"))
+        assertTrue(failure(ServiceException::class.java) { repository.startLink(LinkKind.BANK) }.contains("off and on again"))
         replies += 401 to """{"error":"signed_out"}"""
         assertEquals(SIGN_IN_AGAIN, failure(ServiceException::class.java) { repository.banks() })
         replies += 502 to """{"error":"plaid_error","code":"INVALID_FIELD"}"""

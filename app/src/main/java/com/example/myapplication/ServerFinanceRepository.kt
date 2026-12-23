@@ -130,7 +130,7 @@ class ServerFinanceRepository(
         "signed_out" -> ServiceException(SIGN_IN_AGAIN)
         "plaid_error" -> plaidProblem(errorIn(reply, "code"))
         "invalid_keys" -> plaidProblem("INVALID_API_KEYS")
-        "no_keys" -> ServiceException("Your server doesn't have your Plaid test keys. Tap Stop using my server, then turn it on again.")
+        "no_keys" -> ServiceException("Your server doesn't have your Plaid test keys. Turn the server switch off and on again.")
         "no_such_bank" -> ServiceException("That bank isn't linked anymore.")
         else -> ServiceException(if (status == 401) SIGN_IN_AGAIN else TROUBLE)
     }
