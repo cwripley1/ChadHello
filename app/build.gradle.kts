@@ -72,7 +72,10 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services) // Lets Android 13 and older sign in.
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.google.id)
     implementation(libs.plaid.link)
     testImplementation(libs.junit)
     testImplementation(libs.json) // Android only stubs org.json in local tests

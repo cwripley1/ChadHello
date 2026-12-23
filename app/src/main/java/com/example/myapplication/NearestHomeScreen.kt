@@ -106,6 +106,7 @@ fun NearestHomeScreen(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Greeting(name = "Chad")
+        AccountSection()
         ShareAppButton()
         UpdateCard()
         AddressSearch()
