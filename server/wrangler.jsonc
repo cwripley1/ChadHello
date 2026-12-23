@@ -11,6 +11,7 @@
   },
   // ALLOWED_SUBS is a Worker secret: the Google account IDs that may sign in, separated by commas.
   // Without it, nobody can.
+  // TOKEN_KEYS is a Worker secret too: the keys that encrypt what the database holds. See README.md.
   "d1_databases": [
     {
       "binding": "DB",
