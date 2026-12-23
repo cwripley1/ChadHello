@@ -1,7 +1,69 @@
-import { exports } from "cloudflare:workers";
-import { expect, test } from "vitest";
+import { env, exports } from "cloudflare:workers";
+import { exportJWK, generateKeyPair, SignJWT, UnsecuredJWT, type JWTPayload } from "jose";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
-const call = (method: string, path: string) => exports.default.fetch(new Request(`https://server.test${path}`, { method }));
+// Stands in for Google: the server gets these public keys instead of the real ones.
+let google: CryptoKeyPair;
+let stranger: CryptoKeyPair;
+let ip = 0;
+
+beforeAll(async () => {
+  google = await generateKeyPair("RS256");
+  stranger = await generateKeyPair("RS256");
+});
+
+beforeEach(async () => {
+  ip++; // A new address each time, so tests don't share a rate limit.
+  const key = { ...(await exportJWK(google.publicKey)), kid: "google", alg: "RS256", use: "sig" };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url !== "https://www.googleapis.com/oauth2/v3/certs") throw new Error(`Unexpected request to ${url}`);
+    return Response.json({ keys: [key] });
+  });
+  await env.DB.batch(["sessions", "users", "nonces"].map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+function call(method: string, path: string, options: { body?: unknown; token?: string } = {}) {
+  const headers: Record<string, string> = { "CF-Connecting-IP": `192.0.2.${ip}` };
+  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  const body = options.body === undefined ? undefined : typeof options.body === "string" ? options.body : JSON.stringify(options.body);
+  return exports.default.fetch(new Request(`https://server.test${path}`, { method, headers, body }));
+}
+
+async function newNonce() {
+  return (await (await call("POST", "/auth/nonce")).json<{ nonce: string }>()).nonce;
+}
+
+const seconds = () => Math.floor(Date.now() / 1000);
+
+function claims(nonce: string, changes: JWTPayload = {}): JWTPayload {
+  return { iss: "https://accounts.google.com", aud: env.GOOGLE_CLIENT_ID, sub: "allowed-1", iat: seconds(), exp: seconds() + 3600, nonce, ...changes };
+}
+
+const sign = (payload: JWTPayload, key = google.privateKey, kid = "google") =>
+  new SignJWT(payload).setProtectedHeader({ alg: "RS256", kid }).sign(key);
+
+const signIn = (idToken: string) => call("POST", "/auth/google", { body: { idToken } });
+
+async function session(sub = "allowed-1") {
+  const response = await signIn(await sign(claims(await newNonce(), { sub })));
+  expect(response.status).toBe(200);
+  return response.json<{ token: string; expiresAt: number }>();
+}
+
+const count = (table: string) => env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<number>("n");
+
+async function expectRefused(response: Response, status: number, error: string) {
+  expect(response.status).toBe(status);
+  expect(await response.json()).toEqual({ error });
+  expect(await count("users")).toBe(0);
+  expect(await count("sessions")).toBe(0);
+}
 
 test("health check answers", async () => {
   const response = await call("GET", "/health");
@@ -9,7 +71,123 @@ test("health check answers", async () => {
   expect(await response.json()).toEqual({ ok: true });
 });
 
+test("a genuine login gets a session, and only its hash is stored", async () => {
+  const { token, expiresAt } = await session();
+  expect(token).toMatch(/^[\w-]{43}$/);
+  expect(expiresAt).toBeGreaterThan(seconds() + 29 * 24 * 3600);
+  const saved = await env.DB.prepare("SELECT * FROM sessions").first<{ token_hash: string; user_sub: string }>();
+  expect(saved?.user_sub).toBe("allowed-1");
+  expect(saved?.token_hash).toMatch(/^[0-9a-f]{64}$/);
+  expect(JSON.stringify(saved)).not.toContain(token);
+});
+
+test("signing in twice keeps one user with two sessions", async () => {
+  await session();
+  await session();
+  expect(await count("users")).toBe(1);
+  expect(await count("sessions")).toBe(2);
+});
+
+test("refuses a token signed by someone else", async () => {
+  await expectRefused(await signIn(await sign(claims(await newNonce()), stranger.privateKey)), 401, "invalid_token");
+});
+
+test("refuses a token whose contents were changed", async () => {
+  const [header, , signature] = (await sign(claims(await newNonce(), { sub: "someone-else" }))).split(".");
+  const forged = new TextEncoder().encode(JSON.stringify(claims(await newNonce()))).toBase64({ alphabet: "base64url", omitPadding: true });
+  await expectRefused(await signIn(`${header}.${forged}.${signature}`), 401, "invalid_token");
+});
+
+test("refuses an unsigned token", async () => {
+  await expectRefused(await signIn(new UnsecuredJWT(claims(await newNonce())).encode()), 401, "invalid_token");
+});
+
+test.each<[string, JWTPayload]>([
+  ["expired", { iat: seconds() - 7200, exp: seconds() - 3600 }],
+  ["for another app", { aud: "another-app.apps.googleusercontent.com" }],
+  ["from another issuer", { iss: "https://accounts.example.com" }],
+  ["without an expiry", { exp: undefined }],
+  ["without an account", { sub: undefined }],
+  ["without a nonce", { nonce: undefined }],
+  ["with a made-up nonce", { nonce: "made-up" }],
+])("refuses a token %s", async (_, changes) => {
+  await expectRefused(await signIn(await sign(claims(await newNonce(), changes))), 401, "invalid_token");
+});
+
+test("refuses a token used a second time", async () => {
+  const idToken = await sign(claims(await newNonce()));
+  expect((await signIn(idToken)).status).toBe(200);
+  expect((await signIn(idToken)).status).toBe(401);
+  expect(await count("sessions")).toBe(1);
+});
+
+test("only one of two simultaneous uses of a token works", async () => {
+  const idToken = await sign(claims(await newNonce()));
+  const statuses = (await Promise.all([signIn(idToken), signIn(idToken)])).map((response) => response.status);
+  expect(statuses.sort()).toEqual([200, 401]);
+});
+
+test("refuses a nonce that is too old", async () => {
+  const idToken = await sign(claims(await newNonce()));
+  await env.DB.prepare("UPDATE nonces SET expires_at = ?").bind(seconds() - 1).run();
+  await expectRefused(await signIn(idToken), 401, "invalid_token");
+});
+
+test.each(["not-on-the-list", "allowed", "allowed-1, allowed-2", " "])("refuses a genuine account not on the list: %j", async (sub) => {
+  await expectRefused(await signIn(await sign(claims(await newNonce(), { sub }))), 403, "not_allowed");
+});
+
+test("the second account on the list can sign in", async () => {
+  await session("allowed-2");
+});
+
+test.each([["not JSON", "hello"], ["null", "null"], ["no token", {}], ["a number", { idToken: 5 }], ["too long", { idToken: "x".repeat(20_000) }]])(
+  "refuses a request that is %s",
+  async (_, body) => expectRefused(await call("POST", "/auth/google", { body }), 400, "bad_request"),
+);
+
+test("refuses text that isn't a token", async () => {
+  await expectRefused(await signIn("hello"), 401, "invalid_token");
+});
+
+test("signing out ends only that session", async () => {
+  const first = await session();
+  const second = await session();
+  expect((await call("POST", "/auth/sign-out", { token: first.token })).status).toBe(200);
+  expect((await call("DELETE", "/me", { token: first.token })).status).toBe(401);
+  expect((await call("DELETE", "/me", { token: second.token })).status).toBe(200);
+});
+
+test("deleting my data removes me and all my sessions, and nobody else", async () => {
+  const mine = await session("allowed-1");
+  const alsoMine = await session("allowed-1");
+  await session("allowed-2");
+  expect((await call("DELETE", "/me", { token: mine.token })).status).toBe(200);
+  expect((await env.DB.prepare("SELECT sub FROM users").all()).results).toEqual([{ sub: "allowed-2" }]);
+  expect(await count("sessions")).toBe(1);
+  expect((await call("DELETE", "/me", { token: alsoMine.token })).status).toBe(401);
+});
+
+test("an expired session no longer works", async () => {
+  const { token } = await session();
+  await env.DB.prepare("UPDATE sessions SET expires_at = ?").bind(seconds() - 1).run();
+  expect((await call("DELETE", "/me", { token })).status).toBe(401);
+  expect(await count("users")).toBe(1);
+});
+
+test("deleting needs a session", async () => {
+  expect((await call("DELETE", "/me")).status).toBe(401);
+  expect((await call("DELETE", "/me", { token: "x".repeat(43) })).status).toBe(401);
+});
+
+test("limits sign-in attempts from one address", async () => {
+  const statuses = [];
+  for (let i = 0; i < 25; i++) statuses.push((await call("POST", "/auth/nonce")).status);
+  expect(statuses[0]).toBe(200);
+  expect(statuses.at(-1)).toBe(429);
+});
+
 test("anything else is not found", async () => {
   expect((await call("GET", "/")).status).toBe(404);
-  expect((await call("POST", "/health")).status).toBe(404);
+  expect((await call("GET", "/auth/google")).status).toBe(404);
 });
