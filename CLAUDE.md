@@ -53,6 +53,16 @@ When the phone isn't reachable, use the emulator on this PC. Start it in the bac
 - Only the name is saved, in the `google_account` preference file, which `res/xml` leaves out of backups. Never save or log the ID token.
 - Google reports some setup mistakes, such as a wrong signing key, as if the user had cancelled. `signInProblem` catches the known one.
 
+## Server
+
+`server/` is a Cloudflare Worker with a D1 (SQLite) database. The app doesn't use it yet. `src/index.ts` has the endpoints, `src/google.ts` checks Google's ID token, and `src/sessions.ts` has all the database queries. In `server/`, run `npm ci` once, then `npm run check` and `npm test`. `npm run dev` runs it on this PC.
+
+- Merging a change to `server/` to `main` tests it and puts it online through `.github/workflows/server.yml`. It doesn't publish an app release. Merge a server change before the app change that needs it.
+- Signing in takes a one-time nonce from `POST /auth/nonce`, which must come back inside the ID token sent to `POST /auth/google`.
+- Only accounts in the `ALLOWED_SUBS` Worker secret get a session. If it's missing, nobody does. Friends' sign-in to the app itself doesn't depend on it.
+- Store only the hash of a session token, and only the `sub` for a user, never a name or email. Never log a token, or an error message that could hold one.
+- Never edit a migration that has reached `main`. Add a new one, and keep it working with the server code already online, because the database changes first.
+
 ## Botany
 
 Compares two services on photos picked with Android's photo picker, which needs no permission. Up to 5 photos of one plant go to each service in one request. Pl@ntNet (`PlantNet.kt`) gives its top 3 species with reference photos. Claude Haiku 5.5 (`ClaudePlants.kt`) then compares the photos with those and picks one, or none. It isn't told the scores, so it judges the photos. Without Pl@ntNet's choices, Claude names the plant on its own. Either works alone. There is no agent and no server.
@@ -118,7 +128,7 @@ Where the zones don't cover a home, `NationalSchools.kt` looks up its district l
 
 ## Releases
 
-Every push to `main`, except one that only changes Markdown files, runs `.github/workflows/release.yml`: unit tests, a signed release build, then a GitHub Release with the APK. The phone gets it through Obtainium or the app's own Update button. The version code is the workflow run number.
+Every push to `main`, except one that only changes Markdown files or the server, runs `.github/workflows/release.yml`: unit tests, a signed release build, then a GitHub Release with the APK. The phone gets it through Obtainium or the app's own Update button. The version code is the workflow run number.
 
 `AppUpdate.kt` checks the latest GitHub release at launch, and `UpdateCard.kt` shows the button. Only the released app checks; debug and staging builds have other app IDs. `ShareApp.kt` copies the download link for friends.
 
