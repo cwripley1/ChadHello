@@ -13,6 +13,25 @@ permissions:
   contents: read
 
 jobs:
+  claude-md:
+    name: CLAUDE.md length
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Claude reads this file at the start of every session, so it has to stay short.
+      - name: Check that CLAUDE.md is 500 words or fewer
+        run: |
+          words=$(wc -w < CLAUDE.md)
+          echo "CLAUDE.md has $words words."
+          if [ "$words" -gt 500 ]; then
+            echo "::error file=CLAUDE.md,title=CLAUDE.md is too long::It has $words words, and the limit is 500. Keep the agent's core prompt high level: move details into a reference file, such as DEVELOPERS.md or the README closest to the code, and link to it."
+            exit 1
+          fi
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30

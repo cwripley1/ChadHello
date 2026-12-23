@@ -40,3 +40,7 @@ Your Plaid keys and bank tokens are encrypted on your phone and sent only to Pla
 - Assigned schools cover Ahwatukee. Anywhere else in the US, the app looks up the home's school district from federal maps and shows the nearest schools in it, which may not be the assigned ones. If the district can't be matched, it shows the nearest in any district and says so. Math and lunch numbers cover only Arizona. Confirm with the district.
 
 Finding a home sends your location to the City of Phoenix parcel map and Android's address service, only when you tap the button. Looking up an address sends it to the same two services.
+
+## Working on the code
+
+See the [developer guide](DEVELOPERS.md).
