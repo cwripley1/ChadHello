@@ -314,6 +314,14 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                         }
                         TransactionsCard(banks.mapNotNull { data[it.id] })
                     }
+                    // Above the buttons that link a bank, because it decides where the bank goes.
+                    if (saved.packageReady && saved.environment == PlaidEnvironment.SANDBOX && (hasSession || saved.useServer)) {
+                        ServerCard(
+                            saved.useServer, hasSession, busy,
+                            onStart = ::startUsingServer,
+                            onStop = { run { state = store.update { it.copy(useServer = false) } } }
+                        )
+                    }
                     PlaidSetup(
                         saved, busy,
                         SetupActions(
@@ -326,13 +334,6 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                     )
                     if (saved.packageReady && saved.secret(saved.environment).isNotEmpty() && setupStep(saved) != SetupStep.SANDBOX) {
                         LinkCard(saved, busy, ::askToLink)
-                    }
-                    if (saved.packageReady && saved.environment == PlaidEnvironment.SANDBOX && (hasSession || saved.useServer)) {
-                        ServerCard(
-                            saved.useServer, hasSession, busy,
-                            onStart = ::startUsingServer,
-                            onStop = { run { state = store.update { it.copy(useServer = false) } } }
-                        )
                     }
                     if (setupStep(saved) != SetupStep.ACCOUNT) {
                         OptionsCard(
