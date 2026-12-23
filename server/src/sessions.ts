@@ -1,11 +1,11 @@
 const NONCE_SECONDS = 10 * 60;
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 
-const now = () => Math.floor(Date.now() / 1000);
+export const now = () => Math.floor(Date.now() / 1000);
 
 const randomToken = () => crypto.getRandomValues(new Uint8Array(32)).toBase64({ alphabet: "base64url", omitPadding: true });
 
-async function hash(token: string): Promise<string> {
+export async function hash(token: string): Promise<string> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))).toHex();
 }
 
@@ -52,6 +52,7 @@ export async function endSession(db: D1Database, token: string): Promise<void> {
 export async function deleteUser(db: D1Database, sub: string): Promise<void> {
   await db.batch([
     db.prepare("DELETE FROM sessions WHERE user_sub = ?").bind(sub),
+    db.prepare("DELETE FROM banks WHERE user_sub = ?").bind(sub),
     db.prepare("DELETE FROM plaid_keys WHERE user_sub = ?").bind(sub),
     db.prepare("DELETE FROM users WHERE sub = ?").bind(sub),
   ]);

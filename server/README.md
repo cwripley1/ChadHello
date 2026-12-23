@@ -1,6 +1,6 @@
 # Server
 
-A small Cloudflare Worker that checks Google sign-ins, remembers who is signed in, and is learning to talk to Plaid for the Finance tab. It's online at `https://chadhello.cwripley1.workers.dev`. The app uses it only for signing in so far.
+A small Cloudflare Worker that checks Google sign-ins, remembers who is signed in, and talks to Plaid for the Finance tab. It's online at `https://chadhello.cwripley1.workers.dev`. The app uses it only for signing in so far.
 
 ## How signing in works
 
@@ -18,15 +18,30 @@ A small Cloudflare Worker that checks Google sign-ins, remembers who is signed i
 | `DELETE /me` | Deletes everything stored about you |
 | `GET /plaid/keys` | Says whether your Plaid keys are saved. Never returns them |
 | `PUT /plaid/keys` | Checks your Plaid keys with Plaid, then saves them encrypted |
+| `POST /plaid/link-token` | Gets a one-time token that opens Plaid's linking screen |
+| `GET /plaid/banks` | Lists your banks, after trying again to finish any link that was cut short |
+| `POST /plaid/banks` | Turns a finished link into a bank |
+| `GET /plaid/banks/<id>` | Loads a bank's accounts, last 30 days of transactions and holdings |
+| `POST /plaid/banks/<id>/link-token` | The same as `/plaid/link-token`, for signing in again at that bank |
+| `DELETE /plaid/banks/<id>` | Ends Plaid's access to a bank, then deletes it |
 
-The last three need a session. The Plaid ones also need you to still be on the allowed list, and take only Sandbox (test) keys for now.
+`DELETE /me` and everything under `/plaid/` need a session. The Plaid ones also need you to still be on the allowed list, and work only with Sandbox (test) banks for now.
+
+## Banks
+
+- **Never lose a link.** Real links are limited, and Plaid gives each bank's token only once. Save a finished link before asking for its token, and drop it only when Plaid refuses it after 35 minutes. Plaid allows 30.
+- **Don't save balances or transactions.** They pass through to the phone.
+- **Deleting your data doesn't end Plaid's access.** `DELETE /me` only deletes what's stored here, so remove each bank first.
 
 | File | What it does |
 |---|---|
 | `src/index.ts` | The endpoints |
 | `src/google.ts` | Checks Google's ID token |
 | `src/sessions.ts` | One-time codes, sessions and users in the database |
+| `src/plaid-routes.ts` | The endpoints under `/plaid/` |
 | `src/plaid.ts` | Calls Plaid, and saves each person's Plaid keys |
+| `src/banks.ts` | Links, loads and removes banks |
+| `src/http.ts` | Reading requests and answering them |
 | `src/encryption.ts` | Encrypts what the database must not reveal |
 | `src/env.ts` | The Worker secrets the code expects |
 | `wrangler.jsonc` | Cloudflare settings. Nothing in it is secret |
@@ -46,13 +61,20 @@ npm run dev
 
 `check` looks for type errors. `dev` runs the server on your PC with its own local database.
 
+One test links a fake bank with the real Plaid, and is skipped unless you add your own Sandbox keys to `.dev.vars` in this folder, which Git ignores:
+
+```
+TEST_PLAID_CLIENT_ID=
+TEST_PLAID_SECRET=
+```
+
 ## Who can sign in
 
 Only the Google account IDs in the `ALLOWED_SUBS` Worker secret, separated by commas. If it's missing, nobody can. This doesn't affect signing in to the app itself.
 
 ## Encryption key
 
-`TOKEN_KEYS` is a Worker secret that encrypts the Plaid keys in the database, with AES-GCM. It looks like `1:<key>`, where the key is 32 random bytes in base64.
+`TOKEN_KEYS` is a Worker secret that encrypts the Plaid keys and banks in the database, with AES-GCM. It looks like `1:<key>`, where the key is 32 random bytes in base64.
 
 - **Keep a copy in a password manager.** If it's lost, everything it encrypted is lost too.
 - **To change it,** add a new one with the next number, like `1:<old key>,2:<new key>`. New values use the highest number. Keep the old one until nothing in the database starts with its number.

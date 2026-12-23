@@ -1,12 +1,9 @@
-import { env as testEnv } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { decrypt, encrypt } from "../src/encryption";
 import type { ServerEnv } from "../src/env";
-import server from "../src/index";
 import { loadPlaidKeys } from "../src/plaid";
-import { createSession } from "../src/sessions";
+import { call, emptyDatabase, env, expectReply, signIn } from "./helpers";
 
-const env = testEnv as ServerEnv;
 const newKey = () => crypto.getRandomValues(new Uint8Array(32)).toBase64();
 
 const clientId = "c1ient".repeat(4);
@@ -27,7 +24,7 @@ beforeEach(async () => {
     return plaid(request);
   });
   for (const level of ["log", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation((...line) => void logs.push(line));
-  await env.DB.batch(["plaid_keys", "sessions", "users"].map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
+  await emptyDatabase();
 });
 
 afterEach(() => {
@@ -37,22 +34,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const signIn = async (sub = "allowed-1") => (await createSession(env.DB, sub)).token;
-
-function call(method: string, path: string, token: string | null, body?: unknown, changes: Partial<ServerEnv> = {}) {
-  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-  const request = new Request(`https://server.test${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  return server.fetch(request as Parameters<typeof server.fetch>[0], { ...env, ...changes });
-}
-
 const put = (token: string | null, body: unknown = keys, changes?: Partial<ServerEnv>) => call("PUT", "/plaid/keys", token, body, changes);
 const get = (token: string | null, changes?: Partial<ServerEnv>) => call("GET", "/plaid/keys", token, undefined, changes);
 const rows = async () => (await env.DB.prepare("SELECT * FROM plaid_keys").all<{ user_sub: string; environment: string; keys: string }>()).results;
-
-async function expectReply(response: Response, status: number, body: unknown) {
-  expect(await response.json()).toEqual(body);
-  expect(response.status).toBe(status);
-}
 
 test("saves keys Plaid accepts, unreadable in the database", async () => {
   const token = await signIn();
@@ -122,11 +106,11 @@ test("a refused or failed check changes nothing", async () => {
   plaid = () => Response.json({ error_code: "INVALID_API_KEYS", error_message: secret }, { status: 400 });
   await expectReply(await put(token, other), 400, { error: "invalid_keys" });
   plaid = () => Response.json({ error_code: `Bad ${secret}` }, { status: 500 });
-  await expectReply(await put(token, other), 502, { error: "plaid_error" });
+  await expectReply(await put(token, other), 502, { error: "plaid_error", code: "HTTP_500" });
   plaid = () => new Response("<html>", { status: 200 });
-  await expectReply(await put(token, other), 502, { error: "plaid_error" });
+  await expectReply(await put(token, other), 502, { error: "plaid_error", code: "HTTP_200" });
   plaid = () => new Response(null, { status: 302, headers: { Location: "https://example.com" } });
-  await expectReply(await put(token, other), 502, { error: "plaid_error" });
+  await expectReply(await put(token, other), 502, { error: "plaid_error", code: "HTTP_302" });
   plaid = () => { throw new TypeError(`Network trouble with ${secret}`); };
   await expectReply(await put(token, other), 503, { error: "try_again" });
 
