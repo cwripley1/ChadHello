@@ -12,10 +12,11 @@ import org.junit.Test
 
 class GoogleSignInTest {
     @Test
-    fun showsTheEmailOnlyWhenThereIsNoName() {
-        assertEquals("Sam Lee", accountName(" Sam Lee ", "sam@example.com"))
-        assertEquals("sam@example.com", accountName(null, "sam@example.com"))
-        assertEquals("sam@example.com", accountName("  ", "sam@example.com"))
+    fun greetsByFirstNameWhenThereIsOne() {
+        assertEquals("Sam", greetingName(" Sam ", "Sam Lee"))
+        assertEquals("Sam Lee", greetingName(null, "Sam Lee"))
+        assertEquals("Sam Lee", greetingName("  ", "Sam Lee"))
+        assertEquals("there", greetingName(null, null))
     }
 
     @Test

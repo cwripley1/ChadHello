@@ -18,16 +18,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
-                AppScreen()
+                AppStart()
             }
         }
     }
 }
 
 @Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
+fun Greeting(name: String?, modifier: Modifier = Modifier) {
     Text(
-        text = "Hello $name!",
+        text = if (name == null) "Hello!" else "Hello $name!",
         modifier = modifier,
         style = MaterialTheme.typography.displayMedium,
         textAlign = TextAlign.Center

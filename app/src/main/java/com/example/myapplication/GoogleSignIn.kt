@@ -19,7 +19,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 private const val WEB_CLIENT_ID = "1009095876547-o0gcu9ngarn3r1pice04ll99nfv7gt7r.apps.googleusercontent.com"
 
 /**
- * Shows Google's account picker and returns the name to display. Throws [GetCredentialException] if that fails.
+ * Shows Google's account picker and returns the name to greet them by. Throws [GetCredentialException] if that fails.
  * Nothing verifies the ID token yet, so the name must not unlock anything.
  */
 suspend fun signInWithGoogle(activity: Activity): String {
@@ -31,7 +31,7 @@ suspend fun signInWithGoogle(activity: Activity): String {
         "Unexpected kind of sign-in"
     }
     val account = GoogleIdTokenCredential.createFrom(credential.data)
-    return accountName(account.displayName, account.id)
+    return greetingName(account.givenName, account.displayName)
 }
 
 /** Tells the phone's sign-in services to forget the choice, so the next sign-in asks again. */
@@ -43,8 +43,9 @@ suspend fun signOutOfGoogle(context: Context) {
     }
 }
 
-/** Some accounts have no name, so those show their email address. */
-fun accountName(displayName: String?, email: String): String = displayName?.trim().orEmpty().ifEmpty { email }
+/** The first name if there is one. An account with no name at all gets "Hello there!". */
+fun greetingName(givenName: String?, displayName: String?): String =
+    listOfNotNull(givenName, displayName).map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "there"
 
 /** What to tell the user, or null if they simply closed the picker. */
 fun signInProblem(e: Exception): String? = when (e) {
@@ -57,7 +58,7 @@ fun signInProblem(e: Exception): String? = when (e) {
     else -> "Couldn't sign in. Check your connection and try again."
 }
 
-/** Remembers the signed-in name on this phone. The file is left out of backups in res/xml. */
+/** Remembers the signed-in name on this phone, or that the user skipped signing in. The file is left out of backups in res/xml. */
 class AccountStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences("google_account", Context.MODE_PRIVATE)
 
@@ -65,5 +66,10 @@ class AccountStore(context: Context) {
 
     fun save(name: String) = preferences.edit().putString("name", name).apply()
 
+    val skipped: Boolean get() = preferences.getBoolean("skipped", false)
+
+    fun skip() = preferences.edit().putBoolean("skipped", true).apply()
+
+    /** Forgets both, so the app starts with the sign-in screen again. */
     fun clear() = preferences.edit().clear().apply()
 }

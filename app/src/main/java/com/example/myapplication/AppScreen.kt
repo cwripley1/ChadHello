@@ -18,8 +18,9 @@ import kotlinx.coroutines.launch
 
 private enum class Section(val label: String, val icon: String) { HOMES("Homes", "🏠"), BOTANY("Botany", "🌵"), FINANCE("Finance", "💵") }
 
+/** [name] is null for someone who skipped signing in. */
 @Composable
-fun AppScreen() {
+fun AppScreen(name: String?, onSignedIn: (String) -> Unit, onSignOut: () -> Unit) {
     val pager = rememberPagerState { Section.entries.size }
     val scope = rememberCoroutineScope()
     Scaffold(
@@ -41,7 +42,7 @@ fun AppScreen() {
         // Keeps the other sections loaded, so switching doesn't lose its results.
         HorizontalPager(pager, Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding(), beyondViewportPageCount = Section.entries.size - 1) { page ->
             when (Section.entries[page]) {
-                Section.HOMES -> NearestHomeScreen()
+                Section.HOMES -> NearestHomeScreen(name, onSignedIn, onSignOut)
                 Section.BOTANY -> BotanyScreen()
                 Section.FINANCE -> FinanceScreen()
             }

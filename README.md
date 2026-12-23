@@ -16,7 +16,7 @@ The app checks for a new version when it opens. Tap **Update** when one appears.
 
 ## Google sign-in
 
-Signing in is optional, and everything in the app works without it. The app shows your name and keeps only that on your phone. It doesn't send your account to any server.
+The app opens with a sign-in screen, then greets you by name. You can skip it, and everything works without it. The app keeps only your name on your phone. It doesn't send your account to any server.
 
 ## Botany
 

@@ -46,7 +46,7 @@ When the phone isn't reachable, use the emulator on this PC. Start it in the bac
 
 ## Google sign-in
 
-`GoogleSignIn.kt` signs in with Android's Credential Manager, and `AccountSection.kt` shows the button on Homes. It's optional: lock nothing behind it. This is the first of six planned PRs that end with a server for Finance.
+`GoogleSignIn.kt` signs in with Android's Credential Manager, and `AppStart.kt` opens the app on a sign-in screen until the user signs in or skips it. Homes then greets them by name. It's optional: keep the skip button and lock nothing behind signing in. This is the first of six planned PRs that end with a server for Finance.
 
 - The app asks with the web client ID. Google then matches the build to an Android client ID by package name and signing key, so each build (released, `.debug`, `.staging`) has its own in the HelloChad Google Cloud project. Client IDs are public, but never put the web client's secret in the app or this repo.
 - Nothing checks the ID token yet, so the name is for display only. Never use it to decide what someone can see. When the server arrives, it must verify the token and a one-time nonce.
