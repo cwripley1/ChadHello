@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -141,6 +142,12 @@ private fun SandboxStep(busy: Boolean, actions: SetupActions) {
 @Composable
 private fun ProductionStep(clientId: String, busy: Boolean, actions: SetupActions) {
     Title("Turn on real banks")
+    // Someone can stay on fake banks for a while, so this waits until they want it.
+    var open by rememberSaveable { mutableStateOf(false) }
+    if (!open) {
+        Button(onClick = { open = true }) { Text("Show me how") }
+        return
+    }
     Text(
         "1. Tap Apply for Trial and fill in the form. Read Plaid's terms before you accept them.\n" +
             "2. Tap Open Launch Center and finish the Link setup steps.\n" +

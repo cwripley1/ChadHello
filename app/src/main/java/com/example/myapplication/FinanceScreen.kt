@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,7 +64,7 @@ import java.text.NumberFormat
 import java.util.Locale
 
 private const val MISSING_BANK_PAGE = "https://dashboard.plaid.com/activity/status/oauth-institutions"
-private const val FEW_TRANSACTIONS = 25
+private const val FEW_TRANSACTIONS = 5
 private const val MAX_BACKUP_BYTES = 1_000_000
 
 private sealed interface Dialog {
@@ -303,23 +305,24 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                 }
                 else -> {
                     if (banks.isEmpty() && setupStep(saved) != SetupStep.DONE) {
-                        Text("See your bank, card and investment accounts in one place. The app can only read them. It can't move money.")
+                        Text("All your accounts in one place. The app can't move money.")
                     }
                     if (saved.environment == PlaidEnvironment.SANDBOX && banks.isNotEmpty()) {
-                        Text("Test mode: these banks and amounts are fake.", color = MaterialTheme.colorScheme.primary)
+                        Text("Test mode: all of this is fake", color = MaterialTheme.colorScheme.primary)
                     }
                     if (banks.isNotEmpty()) {
                         TotalCard(banks.mapNotNull { data[it.id] })
                         banks.forEach { bank ->
-                            BankCard(
-                                bank, data[bank.id], busy,
-                                onSignIn = {
-                                    openPlaid { holder(bank).startSignIn(bank.id).also { signingIn = bank.id } }
-                                },
-                                onRemove = { dialog = Dialog.ConfirmRemove(bank) }
-                            )
+                            key(bank.id) {
+                                BankCard(
+                                    bank, data[bank.id], busy,
+                                    onSignIn = {
+                                        openPlaid { holder(bank).startSignIn(bank.id).also { signingIn = bank.id } }
+                                    },
+                                    onRemove = { dialog = Dialog.ConfirmRemove(bank) }
+                                )
+                            }
                         }
-                        TransactionsCard(banks.mapNotNull { data[it.id] })
                     }
                     // Above the buttons that link a bank, because it decides where the bank goes.
                     if (saved.packageReady && saved.environment == PlaidEnvironment.SANDBOX && (hasSession || saved.useServer)) {
@@ -327,6 +330,9 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                             saved.useServer, hasSession, busy,
                             onChange = { on -> if (on) startUsingServer() else run { state = store.update { it.copy(useServer = false) } } }
                         )
+                    }
+                    if (saved.packageReady && saved.secret(saved.environment).isNotEmpty() && setupStep(saved) != SetupStep.SANDBOX) {
+                        LinkCard(saved, busy, ::askToLink)
                     }
                     PlaidSetup(
                         saved, busy,
@@ -338,9 +344,7 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                             skipSandbox = { run { state = store.update { it.copy(sandboxDone = true) } } }
                         )
                     )
-                    if (saved.packageReady && saved.secret(saved.environment).isNotEmpty() && setupStep(saved) != SetupStep.SANDBOX) {
-                        LinkCard(saved, busy, ::askToLink)
-                    }
+                    if (banks.isNotEmpty()) TransactionsCard(banks.mapNotNull { data[it.id] })
                     if (setupStep(saved) != SetupStep.ACCOUNT) {
                         OptionsCard(
                             saved, busy,
@@ -478,10 +482,10 @@ private suspend fun openBackup(context: Context, store: FinanceStore, file: Uri,
 }
 
 @Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
+private fun SectionCard(title: String, onTitle: (() -> Unit)? = null, content: @Composable () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(title, (if (onTitle == null) Modifier else Modifier.clickable(onClick = onTitle)).fillMaxWidth(), style = MaterialTheme.typography.titleMedium)
             content()
         }
     }
@@ -509,34 +513,42 @@ private fun TotalCard(data: List<BankData>) {
     if (totals.isEmpty()) return
     SectionCard("Total") {
         totals.forEach { (currency, total) -> Text(money(total, currency), style = MaterialTheme.typography.headlineMedium) }
-        Small("What you own minus what you owe, in the accounts linked here. Plaid usually updates about once a day.")
     }
 }
 
+private fun arrow(open: Boolean) = if (open) "▴" else "▾"
+
+/** One line until it's tapped. Anything that needs the user shows either way. */
 @Composable
 private fun BankCard(bank: ShownBank, data: BankData?, busy: Boolean, onSignIn: () -> Unit, onRemove: () -> Unit) {
-    SectionCard(bank.name) {
-        if (bank.onServer) Small("On your server")
-        if (data == null) Small("Not loaded yet. Pull down to refresh.")
-        else {
-            if (data.needsSignIn) {
-                Text("This bank needs you to sign in again.", color = MaterialTheme.colorScheme.error)
-                Button(enabled = !busy, onClick = onSignIn) { Text("Sign in again") }
+    var open by rememberSaveable { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val total = data?.let { netWorth(it.accounts) }.orEmpty().map { (currency, amount) -> money(amount, currency) }.joinToString(" + ")
+            val place = if (bank.onServer) "on your server" else ""
+            val count = data?.accounts?.size?.let { if (it == 1) "1 account" else "$it accounts" }.orEmpty()
+            Column(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide accounts" else "Show accounts") { open = !open }) {
+                AmountRow("${bank.name} ${arrow(open)}", total, listOf(count, place).filter { it.isNotEmpty() }.joinToString(", "))
             }
-            data.problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
-            data.accounts.forEach { account ->
-                AmountRow(
-                    account.name + if (account.mask.isEmpty()) "" else " ••${account.mask}",
-                    account.balance?.let { money(it, account.currency) } ?: "No balance",
-                    if (account.isDebt) "Owed" else ""
-                )
+            if (data == null) Small("Not loaded yet. Pull down to refresh.")
+            else {
+                if (data.needsSignIn) Button(enabled = !busy, onClick = onSignIn) { Text("Sign in again") }
+                data.problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-            if (data.holdings.isNotEmpty()) {
-                Text("Holdings", style = MaterialTheme.typography.labelLarge)
-                data.holdings.forEach { HoldingRow(it) }
+            if (open) {
+                data?.accounts.orEmpty().forEach { account ->
+                    AmountRow(
+                        account.name + if (account.mask.isEmpty()) "" else " ••${account.mask}",
+                        account.balance?.let { money(it, account.currency) } ?: "No balance",
+                        if (account.isDebt) "Owed" else ""
+                    )
+                }
+                val holdings = data?.holdings.orEmpty()
+                if (holdings.isNotEmpty()) Text("Holdings", style = MaterialTheme.typography.labelLarge)
+                holdings.forEach { HoldingRow(it) }
+                TextButton(enabled = !busy, onClick = onRemove) { Text("Remove bank") }
             }
         }
-        TextButton(enabled = !busy, onClick = onRemove) { Text("Remove") }
     }
 }
 
@@ -574,13 +586,12 @@ private fun LinkCard(state: FinanceState, busy: Boolean, onLink: (LinkKind) -> U
     val real = state.environment == PlaidEnvironment.PRODUCTION
     SectionCard(if (real) "Link an account" else "Link a fake account") {
         LinkKind.entries.forEach { kind ->
-            Button(enabled = !busy, onClick = { onLink(kind) }) { Text(kind.label) }
+            Button(enabled = !busy, onClick = { onLink(kind) }, modifier = Modifier.fillMaxWidth()) { Text(kind.label) }
         }
         if (real) {
-            Small("${state.productionLinks} of $TRIAL_LINKS real links used, as counted by this app.")
-            Small("Some banks and brokers, such as Schwab, can take a few days to turn on, and Fidelity may need a request.")
+            Small("${state.productionLinks} of $TRIAL_LINKS real links used")
             TextButton(onClick = { uriHandler.openUri(MISSING_BANK_PAGE) }) { Text("Check a missing bank") }
-        } else Small("Sign in with user_good and pass_good. Never type a real bank password in test mode.")
+        } else Small("Log in with user_good and pass_good. The code is 1234.")
     }
 }
 
@@ -612,13 +623,15 @@ private fun OptionsCard(
     onOpenBackup: () -> Unit,
     onStartOver: () -> Unit
 ) {
-    SectionCard("Backup and options") {
+    var open by rememberSaveable { mutableStateOf(false) }
+    SectionCard("Backup and options ${arrow(open)}", onTitle = { open = !open }) {
         if (!state.backedUp) {
             Text(
-                "Your real banks aren't backed up. If you uninstall the app or lose this phone, linking them again uses up more links.",
+                "Your real banks aren't backed up. Without a backup, linking them again uses up more links.",
                 color = MaterialTheme.colorScheme.error
             )
         }
+        if (!open) return@SectionCard
         if (state.banks.isNotEmpty()) TextButton(enabled = !busy, onClick = onSaveBackup) { Text("Save a backup") }
         TextButton(enabled = !busy, onClick = onOpenBackup) { Text("Restore a backup") }
         PlaidEnvironment.entries.filter { it != state.environment && state.secret(it).isNotEmpty() }.forEach {
