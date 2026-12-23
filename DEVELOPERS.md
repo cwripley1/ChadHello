@@ -1,0 +1,79 @@
+# Developer guide
+
+ChadHello is an Android app that helps with three things: finding nearby homes and their schools, naming plants from photos, and seeing bank accounts in one place. A small server is being built so bank keys can move off the phone. The app doesn't use it yet.
+
+| Folder | What's in it | Read more |
+|---|---|---|
+| `app/` | The Android app, in Kotlin and Jetpack Compose | [App](app/README.md) |
+| `server/` | The sign-in server, in TypeScript on Cloudflare Workers | [Server](server/README.md) |
+| `server/migrations/` | The server's database tables | [Database](server/migrations/README.md) |
+| `tools/` | Python scripts that build the app's school data | [School data](tools/README.md) |
+| `.github/workflows/` | Tests, app releases and server deployment | [Shipping](#shipping) |
+
+Today the phone talks straight to each outside service: map and address services, Pl@ntNet, Claude and Plaid. Users bring their own keys for the last three.
+
+## Run the app
+
+These commands are for Windows PowerShell, from the project root. You need Android Studio, and a phone connected with USB or wireless debugging.
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
+.\gradlew.bat testDebugUnitTest
+.\gradlew.bat installDebug
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell am start -n io.github.cwripley1.chadhello.debug/com.example.myapplication.MainActivity
+```
+
+If no phone is found, run `adb devices`; yours should be listed as `device`. If the phone is locked, the app opens behind the lock screen.
+
+There are three builds, and they can sit side by side on one phone:
+
+| Build | App ID | Use |
+|---|---|---|
+| Release | `io.github.cwripley1.chadhello` | What people install |
+| Debug, "ChadHello Dev" | the same, ending in `.debug` | Everyday work |
+| Staging | the same, ending in `.staging` | Checking the release build before it ships |
+
+### Without a phone
+
+Start the emulator in the background:
+
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd Medium_Phone_API_37.0 -no-window -no-audio -read-only -no-snapshot-save -port 5580
+```
+
+- It's ready when `adb -s emulator-5580 shell getprop sys.boot_completed` prints 1. Stop it with `adb -s emulator-5580 emu kill`.
+- Set a fake location with `adb -s emulator-5580 emu geo fix -112.03 33.31` (longitude first). Send it again after tapping the button in the app, which waits for a fresh location.
+- Real GPS can only be tested on a phone.
+
+## Run the server
+
+See [Server](server/README.md).
+
+## Shipping
+
+Pull requests are tested by `check.yml`, and by `server.yml` if they change the server. Merging to `main` ships:
+
+| What changed | What happens |
+|---|---|
+| The app, or anything else not listed below | `release.yml` publishes a new version, and installed apps offer the update |
+| `server/` | `server.yml` updates the database, then puts the server online |
+| Only Markdown files outside `server/` | Nothing |
+
+If the app needs a server change, merge the server change first.
+
+### Check the release build first
+
+Before an app change ships, open the staging build on a phone or the emulator. Compiling isn't enough: version 1.0.3 built fine but crashed at launch because of code shrinking, which is now off.
+
+1. Run `.\gradlew.bat installStaging`.
+2. Launch `io.github.cwripley1.chadhello.staging/com.example.myapplication.MainActivity`.
+3. Check that `adb shell pidof io.github.cwripley1.chadhello.staging` prints a number.
+4. Uninstall it.
+
+### What must stay the same
+
+Installed apps can only update if these never change:
+
+- **The signing key and the app ID.** Android treats an app with a different one as a different app. The key's alias is `chadhello`, and GitHub signs with the `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` secrets.
+- **The name `release.yml`.** The version code is the workflow's run number. Renaming the file restarts it at 1, and Android rejects lower numbers.
+- **The file name `ChadHello.apk` and tags like `v1.0.31`** (`v1.0.<version code>`). The download link, the app's share link and the updater all look for them.
