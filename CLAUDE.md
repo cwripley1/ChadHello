@@ -44,6 +44,15 @@ When the phone isn't reachable, use the emulator on this PC. Start it in the bac
 
 `AppScreen.kt` holds the bottom bar and a pager with three sections: Homes (`NearestHomeScreen.kt`), Botany (`BotanyScreen.kt`) and Finance (`FinanceScreen.kt`).
 
+## Google sign-in
+
+`GoogleSignIn.kt` signs in with Android's Credential Manager, and `AppStart.kt` opens the app on a sign-in screen until the user signs in or skips it. Homes then greets them by name. It's optional: keep the skip button and lock nothing behind signing in. This is the first of six planned PRs that end with a server for Finance.
+
+- The app asks with the web client ID. Google then matches the build to an Android client ID by package name and signing key, so each build (released, `.debug`, `.staging`) has its own in the HelloChad Google Cloud project. Client IDs are public, but never put the web client's secret in the app or this repo.
+- Nothing checks the ID token yet, so the name is for display only. Never use it to decide what someone can see. When the server arrives, it must verify the token and a one-time nonce.
+- Only the name is saved, in the `google_account` preference file, which `res/xml` leaves out of backups. Never save or log the ID token.
+- Google reports some setup mistakes, such as a wrong signing key, as if the user had cancelled. `signInProblem` catches the known one.
+
 ## Botany
 
 Compares two services on photos picked with Android's photo picker, which needs no permission. Up to 5 photos of one plant go to each service in one request. Pl@ntNet (`PlantNet.kt`) gives its top 3 species with reference photos. Claude Haiku 5.5 (`ClaudePlants.kt`) then compares the photos with those and picks one, or none. It isn't told the scores, so it judges the photos. Without Pl@ntNet's choices, Claude names the plant on its own. Either works alone. There is no agent and no server.

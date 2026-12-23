@@ -14,6 +14,10 @@ An Android app that finds the homes nearest to you in Phoenix and shows their sc
 
 The app checks for a new version when it opens. Tap **Update** when one appears. The first time, Android asks you to allow ChadHello to install apps.
 
+## Google sign-in
+
+The app opens with a sign-in screen, then greets you by name. You can skip it, and everything works without it. The app keeps only your name on your phone. It doesn't send your account to any server.
+
 ## Botany
 
 Choose up to 5 photos of one plant to find out what it is. [Pl@ntNet](https://my.plantnet.org) gives its top 3 matches with reference photos, and Claude compares them with your photos and picks one. The whole plant, a branch with leaves, both sides of a leaf, and any flower or fruit work best together. You can use either one alone.

@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer. Everything is copied except the user's API keys and Plaid tokens. -->
+<!-- Android 12 and newer. Everything is copied except the user's API keys, Plaid tokens and sign-in. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="claude_key.xml" />
         <exclude domain="sharedpref" path="finance.xml" />
+        <exclude domain="sharedpref" path="google_account.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="claude_key.xml" />
         <exclude domain="sharedpref" path="finance.xml" />
+        <exclude domain="sharedpref" path="google_account.xml" />
     </device-transfer>
 </data-extraction-rules>

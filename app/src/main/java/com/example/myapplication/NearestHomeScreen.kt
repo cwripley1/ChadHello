@@ -64,7 +64,7 @@ private data class Results(
 )
 
 @Composable
-fun NearestHomeScreen(modifier: Modifier = Modifier) {
+fun NearestHomeScreen(name: String?, onSignedIn: (String) -> Unit, onSignOut: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var searching by remember { mutableStateOf(false) }
@@ -105,7 +105,8 @@ fun NearestHomeScreen(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Greeting(name = "Chad")
+        Greeting(name)
+        if (name == null) SignInButton(onSignedIn) else TextButton(onClick = onSignOut) { Text("Sign out") }
         ShareAppButton()
         UpdateCard()
         AddressSearch()
