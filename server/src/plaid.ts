@@ -1,12 +1,16 @@
 import { decrypt, encrypt } from "./encryption";
 import type { ServerEnv } from "./env";
 
-/** Real banks stay on the phone for now, so nothing accepts "production" yet. */
-export type PlaidEnvironment = "sandbox";
+/** Sandbox is Plaid's test service with fake banks. Production is real banks. */
+export type PlaidEnvironment = "sandbox" | "production";
+
+export const ENVIRONMENTS: readonly PlaidEnvironment[] = ["sandbox", "production"];
+
+export const isPlaidEnvironment = (value: unknown): value is PlaidEnvironment => ENVIRONMENTS.includes(value as PlaidEnvironment);
 
 export type PlaidKeys = { clientId: string; secret: string };
 
-const HOSTS: Record<PlaidEnvironment, string> = { sandbox: "https://sandbox.plaid.com" };
+const HOSTS: Record<PlaidEnvironment, string> = { sandbox: "https://sandbox.plaid.com", production: "https://production.plaid.com" };
 
 /** Plaid said no. [code] is its error code. Never contains a key or token. */
 export class PlaidError extends Error {
@@ -68,6 +72,13 @@ export class PlaidClient {
   async exchange(publicToken: string): Promise<{ itemId: string; accessToken: string }> {
     const reply = await this.post("/item/public_token/exchange", { public_token: publicToken });
     return { itemId: text(reply.item_id), accessToken: text(reply.access_token) };
+  }
+
+  /** Checks that a bank's token still works, and says which bank it reads. */
+  async item(accessToken: string): Promise<string> {
+    const reply = await this.post("/item/get", { access_token: accessToken });
+    const item = reply.item as Reply | undefined;
+    return text(item?.item_id);
   }
 
   accounts(accessToken: string): Promise<Reply> {

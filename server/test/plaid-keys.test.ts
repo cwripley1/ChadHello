@@ -40,9 +40,9 @@ const rows = async () => (await env.DB.prepare("SELECT * FROM plaid_keys").all<{
 
 test("saves keys Plaid accepts, unreadable in the database", async () => {
   const token = await signIn();
-  await expectReply(await get(token), 200, { sandbox: false });
+  await expectReply(await get(token), 200, { sandbox: false, production: false });
   await expectReply(await put(token), 200, { ok: true });
-  await expectReply(await get(token), 200, { sandbox: true });
+  await expectReply(await get(token), 200, { sandbox: true, production: false });
 
   expect(plaidCalls.map((request) => request.url)).toEqual(["https://sandbox.plaid.com/institutions/get"]);
   expect(plaidCalls[0]!.headers.get("PLAID-CLIENT-ID")).toBe(clientId);
@@ -54,6 +54,32 @@ test("saves keys Plaid accepts, unreadable in the database", async () => {
   expect(JSON.stringify(row)).not.toContain(secret);
   expect(JSON.stringify(row)).not.toContain(clientId);
   expect(await loadPlaidKeys(env, "allowed-1", "sandbox")).toEqual({ clientId, secret });
+});
+
+test("saves real-bank keys apart from test keys, after real Plaid accepts them", async () => {
+  const token = await signIn();
+  const real = { environment: "production", clientId, secret: "r3al".repeat(6) };
+  await expectReply(await put(token), 200, { ok: true });
+  await expectReply(await put(token, real), 200, { ok: true });
+  await expectReply(await get(token), 200, { sandbox: true, production: true });
+
+  expect(plaidCalls.map((request) => request.url)).toEqual([
+    "https://sandbox.plaid.com/institutions/get",
+    "https://production.plaid.com/institutions/get",
+  ]);
+  expect(plaidCalls[1]!.headers.get("PLAID-SECRET")).toBe(real.secret);
+  expect(await rows()).toHaveLength(2);
+  expect(JSON.stringify(await rows())).not.toContain(real.secret);
+  expect(await loadPlaidKeys(env, "allowed-1", "sandbox")).toEqual({ clientId, secret });
+  expect(await loadPlaidKeys(env, "allowed-1", "production")).toEqual({ clientId, secret: real.secret });
+  expect(JSON.stringify(logs)).not.toContain(real.secret);
+});
+
+test("real-bank keys Plaid refuses aren't saved", async () => {
+  const token = await signIn();
+  plaid = () => Response.json({ error_code: "INVALID_API_KEYS" }, { status: 400 });
+  await expectReply(await put(token, { ...keys, environment: "production" }), 400, { error: "invalid_keys" });
+  expect(await rows()).toHaveLength(0);
 });
 
 test("saving again replaces the keys", async () => {
@@ -83,7 +109,7 @@ test("someone taken off the allowed list is locked out at once, but can still de
 });
 
 test.each<[string, unknown]>([
-  ["real-bank keys", { ...keys, environment: "production" }],
+  ["development keys", { ...keys, environment: "development" }],
   ["an unknown environment", { ...keys, environment: "toString" }],
   ["a missing secret", { ...keys, secret: undefined }],
   ["a Plaid token instead of a key", { ...keys, secret: "access-sandbox-1234567890" }],
@@ -130,7 +156,7 @@ test("saves nothing without a good encryption key", async () => {
 test("keys copied to someone else's row are useless", async () => {
   await put(await signIn("allowed-1"));
   const thief = await signIn("allowed-2");
-  await expectReply(await get(thief), 200, { sandbox: false });
+  await expectReply(await get(thief), 200, { sandbox: false, production: false });
   await env.DB.prepare("INSERT INTO plaid_keys SELECT 'allowed-2', environment, keys FROM plaid_keys").run();
   await expectReply(await get(thief), 503, { error: "try_again" });
   await expect(loadPlaidKeys(env, "allowed-2", "sandbox")).rejects.toThrow("DecryptionFailed");
