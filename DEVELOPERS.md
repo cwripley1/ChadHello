@@ -5,7 +5,7 @@ ChadHello is an Android app that helps with three things: finding nearby homes a
 | Folder | What's in it | Read more |
 |---|---|---|
 | `app/` | The Android app, in Kotlin and Jetpack Compose | [App](app/README.md) |
-| `server/` | The sign-in and Plaid server, in TypeScript on Cloudflare Workers | [Server](server/README.md) |
+| `server/` | The sign-in, Plaid and Botany server, in TypeScript on Cloudflare Workers | [Server](server/README.md) |
 | `server/migrations/` | The server's database tables | [Database](server/migrations/README.md) |
 | `tools/` | Python scripts that build the app's school data | [School data](tools/README.md) |
 | `.github/workflows/` | Tests, app releases and server deployment | [Shipping](#shipping) |
