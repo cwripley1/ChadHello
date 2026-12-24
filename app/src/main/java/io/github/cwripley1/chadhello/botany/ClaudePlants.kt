@@ -41,13 +41,11 @@ private const val PICK_PROMPT =
 class PickChoice(val name: String, val jpegs: List<ByteArray>)
 
 /** Asks Claude which plant one or more photos show, on the account the key belongs to. [place] is where the phone is now, or blank. */
-class ClaudePlants(private val apiKey: String, private val place: String) {
-    /** Names the plant without any suggestions. */
-    suspend fun identify(jpegs: List<ByteArray>): List<PlantMatch> =
+class ClaudePlants(private val apiKey: String, private val place: String) : ClaudeService {
+    override suspend fun identify(jpegs: List<ByteArray>): List<PlantMatch> =
         withContext(Dispatchers.IO) { parsePlants(ask(plantRequest(jpegs.map(::encode), place))) }
 
-    /** Picks which of several species the photos show. */
-    suspend fun pick(jpegs: List<ByteArray>, choices: List<PickChoice>): ClaudePick =
+    override suspend fun pick(jpegs: List<ByteArray>, choices: List<PickChoice>): ClaudePick =
         withContext(Dispatchers.IO) {
             val named = choices.map { it.name to it.jpegs.map(::encode) }
             parsePick(ask(pickRequest(jpegs.map(::encode), named, place)), choices.size)
@@ -174,9 +172,12 @@ private fun confidence(answer: JSONObject) = when (answer.optString("confidence"
     else -> Confidence.LOW
 }
 
-fun parsePlants(reply: String): List<PlantMatch> = readAnswer(reply) { answer ->
+fun parsePlants(reply: String): List<PlantMatch> = readAnswer(reply, ::plantsIn)
+
+/** The plants in Claude's answer, which the server passes on as it is. */
+fun plantsIn(answer: JSONObject): List<PlantMatch> {
     val plants = answer.getJSONArray("plants")
-    (0 until plants.length()).map { plants.getJSONObject(it) }.mapNotNull { plant ->
+    return (0 until plants.length()).map { plants.getJSONObject(it) }.mapNotNull { plant ->
         val common = plant.optString("common_name").trim()
         val scientific = plant.optString("scientific_name").trim()
         if (common.isEmpty() && scientific.isEmpty()) null
@@ -184,10 +185,13 @@ fun parsePlants(reply: String): List<PlantMatch> = readAnswer(reply) { answer ->
     }
 }
 
-fun parsePick(reply: String, choices: Int): ClaudePick = readAnswer(reply) { answer ->
+fun parsePick(reply: String, choices: Int): ClaudePick = readAnswer(reply) { pickIn(it, choices) }
+
+/** Claude's pick in its answer, which the server passes on as it is. Throws [IOException] if it isn't one of the [choices]. */
+fun pickIn(answer: JSONObject, choices: Int): ClaudePick {
     val number = answer.getInt("choice")
     if (number !in 0..choices) throw IOException("Unexpected answer")
-    ClaudePick(
+    return ClaudePick(
         choice = if (number == 0) null else number - 1,
         commonName = if (number == 0) "" else answer.optString("common_name").trim(),
         confidence = confidence(answer),

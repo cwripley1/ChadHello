@@ -1,5 +1,20 @@
 package io.github.cwripley1.chadhello.botany
 
+/** Pl@ntNet, called from the phone or through this app's server. Every call throws a ServiceException for a problem that would hit every photo. */
+interface PlantNetService {
+    /** Takes photos of a single plant. Returns its best choices first, or none if it sees no plant. */
+    suspend fun identify(jpegs: List<ByteArray>): List<PlantNetMatch>
+}
+
+/** Claude, called from the phone or through this app's server. */
+interface ClaudeService {
+    /** Names the plant without any suggestions. */
+    suspend fun identify(jpegs: List<ByteArray>): List<PlantMatch>
+
+    /** Picks which of several species the photos show. */
+    suspend fun pick(jpegs: List<ByteArray>, choices: List<PickChoice>): ClaudePick
+}
+
 /** How sure Claude says it is. It isn't a measured accuracy, so it's words rather than a percentage. */
 enum class Confidence(val label: String) { LOW("low"), MEDIUM("medium"), HIGH("high") }
 

@@ -69,6 +69,12 @@ Tapping a home shows its schools. `SchoolFinder.kt` picks one of these sources:
 
 Up to 5 photos of one plant go to two services. Pl@ntNet (`PlantNet.kt`) gives its top 3 species with reference photos. Claude Haiku 5.5 (`ClaudePlants.kt`) compares those with the user's photos and picks one, or none. Either works alone.
 
+**Through the server**
+- Someone signed in to the [server](../server/README.md) can tap **Move keys to server**. `ServerBotany.kt` then sends the photos to the server, which calls both services with the keys it keeps. Anyone else, such as a friend who skipped signing in, uses the keys on their phone as before.
+- A key the server has is used instead of the phone's. If the server can't be checked, Botany uses the phone's keys and says so.
+- **Never lose a key.** The phone keeps its copy until a plant has identified through the server with that key, and deletes it only when the person taps the button and the server confirms it still has the key.
+- The server passes on each service's answer in the same shape, so `parsePlantNet`, `plantsIn` and `pickIn` read both. A service's error comes back as its status, and shows the same message as on the phone.
+
 **Photos and location**
 - `PhotoLoader.kt` makes a smaller copy of each photo without its location. Send that copy, never the original.
 - Claude also gets the phone's city and state as a hint, from `currentCity` in `AddressLookup.kt`. Never send anything more exact, and keep Botany working when location is off.

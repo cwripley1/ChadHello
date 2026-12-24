@@ -50,7 +50,7 @@ fun AppScreen(name: String?, expired: Boolean, hasSession: Boolean, onSignedIn: 
         HorizontalPager(pager, Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding(), beyondViewportPageCount = Section.entries.size - 1) { page ->
             when (Section.entries[page]) {
                 Section.HOMES -> NearestHomeScreen(name, expired, onSignedIn, onSignOut)
-                Section.BOTANY -> BotanyScreen()
+                Section.BOTANY -> BotanyScreen(hasSession, expired)
                 Section.FINANCE -> FinanceScreen(hasSession)
             }
         }
