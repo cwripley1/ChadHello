@@ -1,6 +1,8 @@
 # App
 
-The code is in `src/main/java/com/example/myapplication/`. `MainActivity.kt` opens `AppStart.kt`, the sign-in screen, then `AppScreen.kt`, which holds the three tabs: Homes (`NearestHomeScreen.kt`), Botany (`BotanyScreen.kt`) and Finance (`FinanceScreen.kt`).
+The code is in `src/main/java/io/github/cwripley1/chadhello/`, in one folder per part of the app: `homes`, `botany`, `finance`, `signin`, `update` (updates and sharing), and `shared` (encryption, API keys and errors used by more than one part). Tests sit in the matching folders under `src/test/`.
+
+`MainActivity.kt` opens `signin/AppStart.kt`, the sign-in screen, then `AppScreen.kt`, which holds the three tabs: Homes (`homes/NearestHomeScreen.kt`), Botany (`botany/BotanyScreen.kt`) and Finance (`finance/FinanceScreen.kt`).
 
 ## Keys and saved data
 

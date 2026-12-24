@@ -1,9 +1,9 @@
 name: Check
 
-# Tests and builds each pull request. Publishes nothing and uses no secrets.
+# Tests and builds each pull request, including stacked PRs whose base is another
+# PR's branch. Publishes nothing and uses no secrets.
 on:
   pull_request:
-    branches: [main]
 
 concurrency:
   group: check-${{ github.ref }}
