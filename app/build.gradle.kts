@@ -8,7 +8,7 @@ val ciVersionCode = providers.environmentVariable("VERSION_CODE").orNull?.toInt(
 val releaseKeystore = providers.environmentVariable("KEYSTORE_FILE").orNull
 
 android {
-    namespace = "com.example.myapplication"
+    namespace = "io.github.cwripley1.chadhello"
     compileSdk {
         version = release(37)
     }
