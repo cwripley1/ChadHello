@@ -54,6 +54,7 @@ export async function deleteUser(db: D1Database, sub: string): Promise<void> {
     db.prepare("DELETE FROM sessions WHERE user_sub = ?").bind(sub),
     db.prepare("DELETE FROM banks WHERE user_sub = ?").bind(sub),
     db.prepare("DELETE FROM plaid_keys WHERE user_sub = ?").bind(sub),
+    db.prepare("DELETE FROM botany_keys WHERE user_sub = ?").bind(sub),
     db.prepare("DELETE FROM real_links WHERE user_sub = ?").bind(sub),
     db.prepare("DELETE FROM users WHERE sub = ?").bind(sub),
   ]);
