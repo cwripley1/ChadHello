@@ -24,10 +24,9 @@ private const val IDENTIFY_URL =
 private const val PHOTO_PREFIX = "https://bs.plantnet.org/"
 
 /** Asks Pl@ntNet which plant one or more photos show, using the user's own key. */
-class PlantNet(private val apiKey: String) {
+class PlantNet(private val apiKey: String) : PlantNetService {
 
-    /** Takes photos of a single plant. Returns its best choices first, or none if it sees no plant. */
-    suspend fun identify(jpegs: List<ByteArray>): List<PlantNetMatch> = withContext(Dispatchers.IO) {
+    override suspend fun identify(jpegs: List<ByteArray>): List<PlantNetMatch> = withContext(Dispatchers.IO) {
         val (status, reply) = try {
             post(jpegs)
         } catch (_: IOException) {
@@ -61,12 +60,27 @@ class PlantNet(private val apiKey: String) {
     }
 }
 
-fun plantNetBody(jpegs: List<ByteArray>, boundary: String): ByteArray = ByteArrayOutputStream().apply {
-    jpegs.forEachIndexed { index, jpeg ->
+fun plantNetBody(jpegs: List<ByteArray>, boundary: String): ByteArray = formBody(photoFields("images", jpegs), boundary)
+
+/** One part of a form: a JPEG when [jpeg] is set, or else [text]. */
+class FormField(val name: String, val text: String = "", val jpeg: ByteArray? = null, val filename: String = "")
+
+/** Each photo as a field called [name], with numbered file names. */
+fun photoFields(name: String, jpegs: List<ByteArray>, prefix: String = "photo"): List<FormField> =
+    jpegs.mapIndexed { index, jpeg -> FormField(name, jpeg = jpeg, filename = "$prefix${index + 1}.jpg") }
+
+/** The fields as multipart form data, which sends photos without encoding them as text. */
+fun formBody(fields: List<FormField>, boundary: String): ByteArray = ByteArrayOutputStream().apply {
+    fields.forEach { field ->
         write("--$boundary\r\n".toByteArray())
-        write("Content-Disposition: form-data; name=\"images\"; filename=\"photo${index + 1}.jpg\"\r\n".toByteArray())
-        write("Content-Type: image/jpeg\r\n\r\n".toByteArray())
-        write(jpeg)
+        if (field.jpeg != null) {
+            write("Content-Disposition: form-data; name=\"${field.name}\"; filename=\"${field.filename}\"\r\n".toByteArray())
+            write("Content-Type: image/jpeg\r\n\r\n".toByteArray())
+            write(field.jpeg)
+        } else {
+            write("Content-Disposition: form-data; name=\"${field.name}\"\r\n\r\n".toByteArray())
+            write(field.text.toByteArray())
+        }
         write("\r\n".toByteArray())
     }
     write("--$boundary--\r\n".toByteArray())
