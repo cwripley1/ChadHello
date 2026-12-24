@@ -23,13 +23,19 @@
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.MyApplication"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" />
+        <!-- Keeps the launcher entry's old name, so home-screen icons people already placed keep working after an update. -->
+        <activity-alias
+            android:name="com.example.myapplication.MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
         <!-- Lets another app read a plant report the user shares with it. -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -20,7 +20,7 @@ These commands are for Windows PowerShell, from the project root. You need Andro
 $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 .\gradlew.bat testDebugUnitTest
 .\gradlew.bat installDebug
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell am start -n io.github.cwripley1.chadhello.debug/com.example.myapplication.MainActivity
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell am start -n io.github.cwripley1.chadhello.debug/io.github.cwripley1.chadhello.MainActivity
 ```
 
 `adb` is in the `platform-tools` folder shown above. If no phone is found, run `adb devices`; yours should be listed as `device`. If the phone is locked, the app opens behind the lock screen.
@@ -66,14 +66,15 @@ If the app needs a server change, merge the server change first.
 Before an app change ships, open the staging build on a phone or the emulator. Compiling isn't enough: version 1.0.3 built fine but crashed at launch because of code shrinking, which is now off.
 
 1. Run `.\gradlew.bat installStaging`.
-2. Launch `io.github.cwripley1.chadhello.staging/com.example.myapplication.MainActivity`.
+2. Launch `io.github.cwripley1.chadhello.staging/io.github.cwripley1.chadhello.MainActivity`.
 3. Check that `adb shell pidof io.github.cwripley1.chadhello.staging` prints a number.
 4. Uninstall it.
 
 ### What must stay the same
 
-Installed apps can only update if these never change:
+Installed apps can only update, and keep working, if these never change:
 
 - **The signing key and the app ID.** Android treats an app with a different one as a different app. The key's alias is `chadhello`, and GitHub signs with the `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` secrets.
 - **The name `release.yml`.** The version code is the workflow's run number. Renaming the file restarts it at 1, and Android rejects lower numbers.
 - **The file name `ChadHello.apk` and tags like `v1.0.31`** (`v1.0.<version code>`). The download link, the app's share link and the updater all look for them.
+- **The launcher entry's name, `com.example.myapplication.MainActivity`.** It's kept as an alias in the manifest after the code moved, because home-screen icons point to it.
