@@ -9,42 +9,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.util.Collections
-import kotlin.concurrent.thread
 
 class SignInServerTest {
-    private class Request(val line: String, val authorization: String?, val body: String)
-
-    /** Answers each request with the next reply. */
-    private val replies = Collections.synchronizedList(mutableListOf<Pair<Int, String>>())
-    private val requests = Collections.synchronizedList(mutableListOf<Request>())
-    private val socket = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
-    private val server = SignInServer("http://127.0.0.1:${socket.localPort}")
+    private val fake = FakeServer()
+    private val replies = fake.replies
+    private val requests = fake.requests
+    private val server = SignInServer(fake.address)
     private val problems = mutableListOf<Exception>()
 
-    init {
-        thread(isDaemon = true) {
-            while (true) {
-                val client = try { socket.accept() } catch (_: IOException) { return@thread }
-                client.use {
-                    val input = it.getInputStream().bufferedReader()
-                    val line = input.readLine() ?: return@use
-                    val headers = generateSequence { input.readLine()?.takeIf(String::isNotEmpty) }
-                        .associate { header -> header.substringBefore(':').lowercase() to header.substringAfter(": ") }
-                    val body = CharArray(headers["content-length"]?.toInt() ?: 0).also { chars -> input.read(chars) }
-                    requests += Request(line, headers["authorization"], String(body))
-                    val (status, reply) = replies.removeAt(0)
-                    it.getOutputStream().write("HTTP/1.1 $status X\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: ${reply.length}\r\nConnection: close\r\n\r\n$reply".toByteArray())
-                }
-            }
-        }
-    }
-
     @After
-    fun stop() = socket.close()
+    fun stop() = fake.close()
 
     private var nonceForGoogle: String? = "unset"
 
@@ -81,7 +55,7 @@ class SignInServerTest {
 
     @Test
     fun signsInWithoutTheServerWhenItsDown() {
-        socket.close()
+        fake.close()
         val result = signInAs()
         assertEquals("Sam", result.name)
         assertNull(result.session)

@@ -46,8 +46,11 @@ data class LinkedBank(val itemId: String, val name: String, val accessToken: Str
     override fun toString() = "LinkedBank($name)"
 }
 
-/** A bank the user has linked whose token hasn't arrived yet. Saved so a dropped connection doesn't waste the link. */
-data class PendingLink(val publicToken: String, val name: String, val environment: PlaidEnvironment) {
+/**
+ * A bank the user has linked whose token hasn't arrived yet. Saved so a dropped connection doesn't waste the link.
+ * [onServer] means the server gets the token, not this phone.
+ */
+data class PendingLink(val publicToken: String, val name: String, val environment: PlaidEnvironment, val onServer: Boolean = false) {
     override fun toString() = "PendingLink($name)"
 }
 
@@ -64,7 +67,9 @@ data class FinanceState(
     val banks: List<LinkedBank> = emptyList(),
     val pending: List<PendingLink> = emptyList(),
     val productionLinks: Int = 0,
-    val backedUp: Boolean = true
+    val backedUp: Boolean = true,
+    /** New fake banks go through the server. Real ones never do yet. */
+    val useServer: Boolean = false
 ) {
     fun secret(environment: PlaidEnvironment) = when (environment) {
         PlaidEnvironment.SANDBOX -> sandboxSecret
@@ -121,10 +126,11 @@ fun FinanceState.toJson(): String = JSONObject()
     .put("environment", environment.name)
     .put("banks", banksToJson(banks))
     .put("pending", JSONArray(pending.map {
-        JSONObject().put("public_token", it.publicToken).put("name", it.name).put("environment", it.environment.name)
+        JSONObject().put("public_token", it.publicToken).put("name", it.name).put("environment", it.environment.name).put("on_server", it.onServer)
     }))
     .put("production_links", productionLinks)
     .put("backed_up", backedUp)
+    .put("use_server", useServer)
     .toString()
 
 fun financeState(json: String): FinanceState {
@@ -140,10 +146,11 @@ fun financeState(json: String): FinanceState {
         environment = PlaidEnvironment.valueOf(saved.getString("environment")),
         banks = banksFromJson(saved.getJSONArray("banks")),
         pending = saved.getJSONArray("pending").objects().map {
-            PendingLink(it.getString("public_token"), it.getString("name"), PlaidEnvironment.valueOf(it.getString("environment")))
+            PendingLink(it.getString("public_token"), it.getString("name"), PlaidEnvironment.valueOf(it.getString("environment")), it.optBoolean("on_server"))
         },
         productionLinks = saved.getInt("production_links"),
-        backedUp = saved.getBoolean("backed_up")
+        backedUp = saved.getBoolean("backed_up"),
+        useServer = saved.optBoolean("use_server") // Missing before 1.0.34.
     )
 }
 

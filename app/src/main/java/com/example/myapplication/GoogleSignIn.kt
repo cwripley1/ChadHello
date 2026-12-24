@@ -93,6 +93,14 @@ class AccountStore(context: Context) {
             System.currentTimeMillis() / 1000
         )
 
+    /** Whether the server should accept this phone. It can still refuse, for example if the account was taken off its list. */
+    val hasSession: Boolean get() = preferences.contains("session") && !sessionExpired
+
+    /** The server session's token, or null if there isn't one. Never show or log it. */
+    suspend fun sessionToken(): String? = withContext(Dispatchers.IO) {
+        if (!hasSession) null else preferences.getString("session", null)?.let { runCatching { cipher.decrypt(it) }.getOrNull() }
+    }
+
     /** Replaces any earlier sign-in. */
     suspend fun save(account: SignedIn) = withContext(Dispatchers.IO) {
         val session = account.session

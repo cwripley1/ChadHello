@@ -46,12 +46,14 @@ fun AppStart() {
     val store = remember { AccountStore(context) }
     var name by remember { mutableStateOf(store.name) }
     var expired by remember { mutableStateOf(store.sessionExpired) }
+    var hasSession by remember { mutableStateOf(store.hasSession) }
     var skipped by remember { mutableStateOf(store.skipped) }
 
     suspend fun signedIn(account: SignedIn) {
         store.save(account)
         name = account.name
         expired = false
+        hasSession = store.hasSession
     }
 
     if (name == null && !skipped) {
@@ -60,10 +62,11 @@ fun AppStart() {
             skipped = true
         })
     } else {
-        AppScreen(name, expired, onSignedIn = ::signedIn, onSignOut = {
+        AppScreen(name, expired, hasSession, onSignedIn = ::signedIn, onSignOut = {
             val oldToken = store.clear()
             name = null
             expired = false
+            hasSession = false
             skipped = false
             scope.launch { signOutOfGoogle(context) }
             scope.launch { oldToken()?.let { signOutOfServer(it) } }

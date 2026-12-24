@@ -9,7 +9,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-private const val SERVER_URL = "https://chadhello.cwripley1.workers.dev"
+const val SERVER_URL = "https://chadhello.cwripley1.workers.dev"
 
 /** Proves to the server who the user is. [expiresAt] is in seconds since 1970. */
 class ServerSession(val token: String, val expiresAt: Long)
@@ -47,24 +47,30 @@ class SignInServer(private val address: String = SERVER_URL) {
         }
     }
 
-    private suspend fun post(path: String, body: String = "", token: String? = null): Pair<Int, String> = withContext(Dispatchers.IO) {
-        val connection = URL(address + path).openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "POST"
-            // Short, because signing in waits for this even when the server is down.
-            connection.connectTimeout = 4_000
-            connection.readTimeout = 8_000
+    // A short wait, because signing in waits for this even when the server is down.
+    private suspend fun post(path: String, body: String = "", token: String? = null): Pair<Int, String> =
+        requestServer(address + path, "POST", body, token, readTimeout = 8_000)
+}
+
+/** Sends one request to this app's server, and returns its status and reply. */
+suspend fun requestServer(url: String, method: String, body: String?, token: String?, readTimeout: Int): Pair<Int, String> = withContext(Dispatchers.IO) {
+    val connection = URL(url).openConnection() as HttpURLConnection
+    try {
+        connection.requestMethod = method
+        connection.connectTimeout = 4_000
+        connection.readTimeout = readTimeout
+        connection.instanceFollowRedirects = false // Never pass a token along to another address.
+        token?.let { connection.setRequestProperty("authorization", "Bearer $it") }
+        if (body != null) {
             connection.doOutput = true
-            connection.instanceFollowRedirects = false // Never pass a token along to another address.
             connection.setRequestProperty("content-type", "application/json")
-            token?.let { connection.setRequestProperty("authorization", "Bearer $it") }
             connection.outputStream.use { it.write(body.toByteArray()) }
-            val status = connection.responseCode
-            val stream = if (status == 200) connection.inputStream else connection.errorStream
-            status to stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        } finally {
-            connection.disconnect()
         }
+        val status = connection.responseCode
+        val stream = if (status == 200) connection.inputStream else connection.errorStream
+        status to stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+    } finally {
+        connection.disconnect()
     }
 }
 
