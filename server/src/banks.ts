@@ -15,7 +15,7 @@ type Pending = { name: string; publicToken: string };
 type Linked = { name: string; itemId: string; accessToken: string };
 
 /** What the phone may know about a bank. */
-export type Bank = { id: string; name: string };
+export type Bank = { id: string; name: string; environment: PlaidEnvironment };
 
 const context = (sub: string, id: string) => ["banks", sub, id];
 
@@ -33,10 +33,11 @@ export async function finishLink(env: ServerEnv, sub: string, environment: Plaid
   const id = crypto.randomUUID();
   const linkHash = await hash(link.publicToken);
   // The link is already used up by now, so save it before anything else can fail.
-  await env.DB
+  const save = env.DB
     .prepare("INSERT INTO banks (id, user_sub, environment, status, link_hash, data, created_at) VALUES (?, ?, ?, 'pending', ?, ?, ?) ON CONFLICT DO NOTHING")
-    .bind(id, sub, environment, linkHash, await encrypt(env.TOKEN_KEYS, context(sub, id), JSON.stringify(link)), now())
-    .run();
+    .bind(id, sub, environment, linkHash, await encrypt(env.TOKEN_KEYS, context(sub, id), JSON.stringify(link)), now());
+  // A real link is counted in the same step as it's saved, and only the first time it's sent.
+  await env.DB.batch(environment === "production" ? [save, countNewLink(env, sub)] : [save]);
   const read = () => env.DB.prepare("SELECT * FROM banks WHERE user_sub = ? AND link_hash = ?").bind(sub, linkHash).first<Row>();
 
   const row = await read();
@@ -49,7 +50,47 @@ export async function finishLink(env: ServerEnv, sub: string, environment: Plaid
       if ((await read())?.status !== "linked") throw e;
     }
   }
-  return { id: row.id, name: link.name };
+  return { id: row.id, name: link.name, environment: row.environment };
+}
+
+/** Adds one to the real links used, but only if the statement just before it saved a new bank. */
+const countNewLink = (env: ServerEnv, sub: string) =>
+  env.DB
+    .prepare("INSERT INTO real_links (user_sub, used) SELECT ?, 1 WHERE changes() = 1 ON CONFLICT DO UPDATE SET used = used + 1")
+    .bind(sub);
+
+/** How many real links this person has used, as far as the server knows. */
+export async function realLinksUsed(env: ServerEnv, sub: string): Promise<number> {
+  return (await env.DB.prepare("SELECT used FROM real_links WHERE user_sub = ?").bind(sub).first<number>("used")) ?? 0;
+}
+
+/** Records links the phone used before the server held its banks. Never lowers the count. */
+export async function addPhoneLinks(env: ServerEnv, sub: string, used: number): Promise<number> {
+  await env.DB
+    .prepare("INSERT INTO real_links (user_sub, used) VALUES (?, ?) ON CONFLICT DO UPDATE SET used = MAX(used, excluded.used)")
+    .bind(sub, used)
+    .run();
+  return realLinksUsed(env, sub);
+}
+
+/**
+ * Takes over a bank whose token the phone already has, so it doesn't need linking again.
+ * Checks the token with Plaid first. Safe to repeat: the same bank is saved once, by Plaid's ID for it.
+ */
+export async function importBank(env: ServerEnv, sub: string, environment: PlaidEnvironment, bank: { accessToken: string; name: string }): Promise<Bank> {
+  const itemId = await (await plaidClient(env, sub, environment)).item(bank.accessToken);
+  // Hashed apart from link hashes, so the two can't collide.
+  const linkHash = await hash(`item:${itemId}`);
+  const id = crypto.randomUUID();
+  const linked: Linked = { name: bank.name, itemId, accessToken: bank.accessToken };
+  await env.DB
+    .prepare("INSERT INTO banks (id, user_sub, environment, status, link_hash, data, created_at) VALUES (?, ?, ?, 'linked', ?, ?, ?) ON CONFLICT DO NOTHING")
+    .bind(id, sub, environment, linkHash, await encrypt(env.TOKEN_KEYS, context(sub, id), JSON.stringify(linked)), now())
+    .run();
+  const row = await env.DB.prepare("SELECT * FROM banks WHERE user_sub = ? AND link_hash = ?").bind(sub, linkHash).first<Row>();
+  if (!row) throw new Refusal(404, "no_such_bank"); // Deleted in the meantime.
+  const { name } = await open<Linked>(env, sub, row);
+  return { id: row.id, name, environment: row.environment };
 }
 
 async function exchange(env: ServerEnv, sub: string, row: Row): Promise<void> {
@@ -79,7 +120,7 @@ export async function listBanks(env: ServerEnv, sub: string): Promise<{ banks: B
   for (const [index, row] of results.entries()) {
     const { name } = await open<{ name: string }>(env, sub, row);
     const state = states[index]!;
-    if (state === "banks") list.banks.push({ id: row.id, name });
+    if (state === "banks") list.banks.push({ id: row.id, name, environment: row.environment });
     else list[state].push(name);
   }
   return list;

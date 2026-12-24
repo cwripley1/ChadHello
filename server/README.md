@@ -16,21 +16,26 @@ A small Cloudflare Worker that checks Google sign-ins, remembers who is signed i
 | `GET /health` | Answers if the server and database work |
 | `POST /auth/nonce`, `/auth/google`, `/auth/sign-out` | Signing in and out |
 | `DELETE /me` | Deletes everything stored about you |
-| `GET /plaid/keys` | Says whether your Plaid keys are saved. Never returns them |
-| `PUT /plaid/keys` | Checks your Plaid keys with Plaid, then saves them encrypted |
-| `POST /plaid/link-token` | Gets a one-time token that opens Plaid's linking screen |
+| `GET /plaid/keys` | Says whether your test and real Plaid keys are saved. Never returns them |
+| `PUT /plaid/keys` | Checks your test or real Plaid keys with Plaid, then saves them encrypted |
+| `POST /plaid/link-token` | Gets a one-time token that opens Plaid's linking screen, for test banks unless it's sent `"environment": "production"` |
 | `GET /plaid/banks` | Lists your banks, after trying again to finish any link that was cut short |
 | `POST /plaid/banks` | Turns a finished link into a bank |
+| `POST /plaid/banks/import` | Takes over a bank whose token the phone already has, after Plaid says the token works |
+| `GET /plaid/real-links` | Says how many of Plaid's real links you've used |
+| `POST /plaid/real-links` | Records the links the phone used, keeping the higher count |
 | `GET /plaid/banks/<id>` | Loads a bank's accounts, last 30 days of transactions and holdings |
 | `POST /plaid/banks/<id>/link-token` | The same as `/plaid/link-token`, for signing in again at that bank |
 | `DELETE /plaid/banks/<id>` | Ends Plaid's access to a bank, then deletes it |
 
-`DELETE /me` and everything under `/plaid/` need a session. The Plaid ones also need you to still be on the allowed list, and work only with Sandbox (test) banks for now.
+`DELETE /me` and everything under `/plaid/` need a session. The Plaid ones also need you to still be on the allowed list. Test (Sandbox) and real (Production) banks each use their own keys, and a token's own prefix says which it is.
 
 ## Banks
 
 - **Never lose a link.** Real links are limited, and Plaid gives each bank's token only once. Save a finished link before asking for its token, and drop it only when Plaid refuses it after 35 minutes. Plaid allows 30.
 - **Don't save balances or transactions.** They pass through to the phone.
+- **Count real links.** Plaid's free Trial allows 10, and removing a bank doesn't give one back. A real link counts the first time it's saved, even if Plaid never finishes it. Moving a bank in with `/plaid/banks/import` doesn't count, because it isn't linked again.
+- **Moving a bank twice keeps one.** It's saved by Plaid's ID for the bank, so an interrupted move can be repeated.
 - **Deleting your data doesn't end Plaid's access.** `DELETE /me` only deletes what's stored here, so remove each bank first.
 
 | File | What it does |

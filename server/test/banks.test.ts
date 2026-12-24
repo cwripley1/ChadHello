@@ -1,17 +1,21 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { savePlaidKeys } from "../src/plaid";
 import { call, emptyDatabase, env, expectReply, signIn } from "./helpers";
 
 const keys = { clientId: "c1ient".repeat(4), secret: "s3cret".repeat(5) };
+const realKeys = { clientId: "c1ient".repeat(4), secret: "r3als3cret".repeat(3) };
 const PACKAGE = "io.github.cwripley1.chadhello";
 const LINK = "public-sandbox-11111111-aaaa";
 const ACCESS = "access-sandbox-hidden";
+const REAL_LINK = "public-production-33333333-cccc";
+const REAL_ACCESS = "access-production-hidden-0001";
+const SECRETS: Record<string, string> = { "https://sandbox.plaid.com": keys.secret, "https://production.plaid.com": realKeys.secret };
 
 type Answer = (body: Record<string, any>) => Response | Promise<Response>;
 const refuse = (code: string) => () => Response.json({ error_code: code, error_message: ACCESS }, { status: 400 });
 
 let answers: Record<string, Answer>;
-let asked: { path: string; body: Record<string, any> }[];
+let asked: { path: string; body: Record<string, any>; origin: string }[];
 let shown: string; // Everything logged or sent to the phone.
 let token: string;
 
@@ -25,13 +29,15 @@ beforeEach(async () => {
     "/transactions/get": () => Response.json({ transactions: [{ transaction_id: "t" }], accounts: [] }),
     "/investments/holdings/get": () => Response.json({ holdings: [{ security_id: "s" }], securities: [{ security_id: "s" }] }),
     "/item/remove": () => Response.json({}),
+    "/item/get": () => Response.json({ item: { item_id: "item-real-hidden" } }),
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(String(input));
-    expect(url.origin).toBe("https://sandbox.plaid.com");
-    expect(new Headers(init?.headers as HeadersInit).get("PLAID-SECRET")).toBe(keys.secret);
+    // Each Plaid service gets its own keys, and nothing else is called.
+    expect(SECRETS[url.origin]).toBeDefined();
+    expect(new Headers(init?.headers as HeadersInit).get("PLAID-SECRET")).toBe(SECRETS[url.origin]);
     const body = JSON.parse(String(init?.body));
-    asked.push({ path: url.pathname, body });
+    asked.push({ path: url.pathname, body, origin: url.origin });
     return answers[url.pathname]!(body);
   });
   for (const level of ["log", "warn", "error"] as const) {
@@ -43,7 +49,9 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  for (const hidden of [ACCESS, "item-hidden", LINK, keys.secret, keys.clientId]) expect(shown).not.toContain(hidden);
+  for (const hidden of [ACCESS, "item-hidden", LINK, keys.secret, keys.clientId, REAL_LINK, REAL_ACCESS, "item-real-hidden", realKeys.secret]) {
+    expect(shown).not.toContain(hidden);
+  }
   vi.restoreAllMocks();
 });
 
@@ -55,7 +63,9 @@ async function ask(method: string, path: string, body?: unknown, as = token) {
 
 const link = (publicToken = LINK, name: unknown = "My Bank", as = token) => ask("POST", "/banks", { publicToken, name }, as);
 const linkBank = async (publicToken = LINK, as = token) => (await (await link(publicToken, "My Bank", as)).json<{ id: string }>()).id;
-const list = async (as = token) => (await ask("GET", "/banks", undefined, as)).json<{ banks: { id: string; name: string }[]; unfinished: string[]; expired: string[] }>();
+const list = async (as = token) => (await ask("GET", "/banks", undefined, as)).json<{ banks: { id: string; name: string; environment: string }[]; unfinished: string[]; expired: string[] }>();
+const move = (accessToken = REAL_ACCESS, name: unknown = "Real Bank") => ask("POST", "/banks/import", { accessToken, name });
+const realLinks = async () => (await (await ask("GET", "/real-links")).json<{ used: number }>()).used;
 const rows = async () => (await env.DB.prepare("SELECT * FROM banks").all<Record<string, unknown>>()).results;
 const paths = () => asked.map((request) => request.path);
 const age = (minutes: number) => env.DB.prepare("UPDATE banks SET created_at = created_at - ?").bind(minutes * 60).run();
@@ -86,12 +96,12 @@ test.each([
 test("links a bank, with nothing readable in the database", async () => {
   const id = await linkBank();
   expect(id).toMatch(/^[0-9a-f-]{36}$/);
-  expect(await list()).toEqual({ banks: [{ id, name: "My Bank" }], unfinished: [], expired: [] });
+  expect(await list()).toEqual({ banks: [{ id, name: "My Bank", environment: "sandbox" }], unfinished: [], expired: [] });
   const saved = JSON.stringify(await rows());
   for (const hidden of ["My Bank", ACCESS, LINK, "item-hidden"]) expect(saved).not.toContain(hidden);
 });
 
-test.each([["public-production-11111111-aaaa"], ["access-sandbox-11111111"], ["public-sandbox-"], [`${LINK}\n`], [5], [undefined]])(
+test.each([["public-development-11111111-aaaa"], ["access-sandbox-11111111"], ["public-sandbox-"], [`${LINK}\n`], [5], [undefined]])(
   "refuses %j as a link",
   async (publicToken) => {
     await expectReply(await ask("POST", "/banks", { publicToken, name: "x" }), 400, { error: "bad_request" });
@@ -172,7 +182,7 @@ test("says a link worked if another request finished it first", async () => {
     await linkBank(); // A second request gets in and finishes before Plaid answers this one.
     return refuse("INVALID_PUBLIC_TOKEN")();
   };
-  await expectReply(await link(), 200, { id: (await rows())[0]!.id, name: "My Bank" });
+  await expectReply(await link(), 200, { id: (await rows())[0]!.id, name: "My Bank", environment: "sandbox" });
   expect((await list()).banks).toHaveLength(1);
 });
 
@@ -263,7 +273,10 @@ test("asks for Plaid keys first, but still keeps a link", async () => {
 
 test("every bank endpoint needs a session", async () => {
   const id = await linkBank();
-  for (const [method, path] of [["POST", "/link-token"], ["GET", "/banks"], ["POST", "/banks"], ["GET", `/banks/${id}`], ["DELETE", `/banks/${id}`], ["POST", `/banks/${id}/link-token`]] as const) {
+  for (const [method, path] of [
+    ["POST", "/link-token"], ["GET", "/banks"], ["POST", "/banks"], ["POST", "/banks/import"], ["GET", "/real-links"], ["POST", "/real-links"],
+    ["GET", `/banks/${id}`], ["DELETE", `/banks/${id}`], ["POST", `/banks/${id}/link-token`],
+  ] as const) {
     await expectReply(await call(method, `/plaid${path}`, null), 401, { error: "signed_out" });
   }
   await expectReply(await ask("GET", "/other"), 404, { error: "not_found" });
@@ -275,6 +288,135 @@ test("deleting my data deletes my banks, and nobody else's", async () => {
   const other = await signIn("allowed-2");
   await savePlaidKeys(env, "allowed-2", "sandbox", keys);
   await linkBank("public-sandbox-22222222-bbbb", other);
+  await ask("POST", "/real-links", { used: 3 });
+  await ask("POST", "/real-links", { used: 2 }, other);
   await expectReply(await call("DELETE", "/me", token), 200, { ok: true });
   expect((await rows()).map((row) => row.user_sub)).toEqual(["allowed-2"]);
+  const counts = await env.DB.prepare("SELECT user_sub, used FROM real_links").all();
+  expect(counts.results).toEqual([{ user_sub: "allowed-2", used: 2 }]);
+});
+
+describe("real banks", () => {
+  beforeEach(() => savePlaidKeys(env, "allowed-1", "production", realKeys));
+
+  test("links a new real bank through real Plaid, and counts its link once", async () => {
+    await expectReply(await ask("POST", "/link-token", { kind: "bank", packageName: PACKAGE, environment: "production" }), 200, { linkToken: "link-sandbox-1" });
+    expect(asked[0]!.origin).toBe("https://production.plaid.com");
+    const reply = await (await link(REAL_LINK, "Real Bank")).json<{ id: string; environment: string }>();
+    expect(reply.environment).toBe("production");
+    expect(asked[1]).toMatchObject({ path: "/item/public_token/exchange", origin: "https://production.plaid.com", body: { public_token: REAL_LINK } });
+    expect(await realLinks()).toBe(1);
+
+    // Sending it again, as the phone does after a dropped connection, doesn't count it again.
+    const working = answers["/item/public_token/exchange"]!;
+    answers["/item/public_token/exchange"] = refuse("INVALID_PUBLIC_TOKEN");
+    expect((await (await link(REAL_LINK, "Real Bank")).json<{ id: string }>()).id).toBe(reply.id);
+    expect(await realLinks()).toBe(1);
+    answers["/item/public_token/exchange"] = working;
+
+    // Test banks don't use up real links.
+    await link("public-sandbox-44444444-dddd");
+    expect(await realLinks()).toBe(1);
+    expect((await list()).banks.map((bank) => bank.environment).sort()).toEqual(["production", "sandbox"]);
+    const saved = JSON.stringify(await rows());
+    for (const hidden of ["Real Bank", REAL_ACCESS, REAL_LINK, "item-hidden"]) expect(saved).not.toContain(hidden);
+  });
+
+  test("a real link is counted even if Plaid never finishes it", async () => {
+    answers["/item/public_token/exchange"] = refuse("INVALID_PUBLIC_TOKEN");
+    await link(REAL_LINK, "Real Bank");
+    await age(40);
+    expect(await list()).toMatchObject({ expired: ["Real Bank"] });
+    expect(await realLinks()).toBe(1);
+  });
+
+  test("opens test banks unless asked for real ones, and refuses anything else", async () => {
+    await ask("POST", "/link-token", { kind: "bank", packageName: PACKAGE });
+    expect(asked[0]!.origin).toBe("https://sandbox.plaid.com");
+    for (const environment of ["development", "toString", 5, ""]) {
+      await expectReply(await ask("POST", "/link-token", { kind: "bank", packageName: PACKAGE, environment }), 400, { error: "bad_request" });
+    }
+    expect(asked).toHaveLength(1);
+  });
+
+  test("moves in a bank the phone already has, checked with Plaid and unreadable in the database", async () => {
+    const moved = await move();
+    expect(moved.status).toBe(200);
+    const bank = await moved.json<{ id: string; name: string; environment: string }>();
+    expect(bank).toEqual({ id: expect.stringMatching(/^[0-9a-f-]{36}$/), name: "Real Bank", environment: "production" });
+    expect(asked).toEqual([{ path: "/item/get", origin: "https://production.plaid.com", body: { access_token: REAL_ACCESS } }]);
+
+    // Moving doesn't link it again, so it uses no link.
+    expect(paths()).not.toContain("/item/public_token/exchange");
+    expect(await realLinks()).toBe(0);
+
+    expect(await list()).toEqual({ banks: [bank], unfinished: [], expired: [] });
+    const saved = JSON.stringify(await rows());
+    for (const hidden of ["Real Bank", REAL_ACCESS, "item-real-hidden"]) expect(saved).not.toContain(hidden);
+
+    // It loads with the token it came with, from real Plaid.
+    asked = [];
+    const loaded = await (await ask("GET", `/banks/${bank.id}`)).json<{ accounts: unknown[] }>();
+    expect(loaded.accounts).toEqual([{ account_id: "a" }]);
+    expect(asked.map((request) => [request.origin, request.body.access_token])).toEqual(
+      Array(3).fill(["https://production.plaid.com", REAL_ACCESS]),
+    );
+    await expectReply(await ask("POST", `/banks/${bank.id}/link-token`, { packageName: PACKAGE }), 200, { linkToken: "link-sandbox-1" });
+  });
+
+  test("moving the same bank twice keeps one copy", async () => {
+    const first = await (await move()).json<{ id: string }>();
+    const again = await (await move(REAL_ACCESS, "Other name")).json<{ id: string; name: string }>();
+    expect(again).toEqual({ ...first, name: "Real Bank" });
+    await Promise.all([move(), move(), move()]);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test("moves test banks too, into the test environment", async () => {
+    const bank = await (await move("access-sandbox-11111111-aaaa", "Test Bank")).json<{ environment: string }>();
+    expect(bank.environment).toBe("sandbox");
+    expect(asked[0]!.origin).toBe("https://sandbox.plaid.com");
+  });
+
+  test("a token Plaid refuses is not saved", async () => {
+    answers["/item/get"] = refuse("INVALID_ACCESS_TOKEN");
+    await expectReply(await move(), 502, { error: "plaid_error", code: "INVALID_ACCESS_TOKEN" });
+    answers["/item/get"] = () => { throw new TypeError("Network trouble"); };
+    await expectReply(await move(), 503, { error: "try_again" });
+    answers["/item/get"] = () => Response.json({ item: {} });
+    await expectReply(await move(), 502, { error: "plaid_error", code: "UNEXPECTED_REPLY" });
+    expect(await rows()).toHaveLength(0);
+  });
+
+  test("needs that environment's keys first", async () => {
+    await env.DB.prepare("DELETE FROM plaid_keys WHERE environment = 'production'").run();
+    await expectReply(await move(), 409, { error: "no_keys" });
+    await expectReply(await ask("POST", "/link-token", { kind: "bank", packageName: PACKAGE, environment: "production" }), 409, { error: "no_keys" });
+    expect(asked).toHaveLength(0);
+  });
+
+  test.each([["public-production-11111111-aaaa"], ["access-development-11111111"], ["access-production-"], [`${REAL_ACCESS}\n`], [5], [undefined]])(
+    "refuses %j as a token to move",
+    async (accessToken) => {
+      await expectReply(await ask("POST", "/banks/import", { accessToken, name: "Real Bank" }), 400, { error: "bad_request" });
+      expect(asked).toHaveLength(0);
+      expect(await rows()).toHaveLength(0);
+    },
+  );
+
+  test("keeps the higher of the phone's link count and its own", async () => {
+    expect(await realLinks()).toBe(0);
+    await expectReply(await ask("POST", "/real-links", { used: 4 }), 200, { used: 4 });
+    await expectReply(await ask("POST", "/real-links", { used: 2 }), 200, { used: 4 });
+    await link(REAL_LINK);
+    expect(await realLinks()).toBe(5);
+    await expectReply(await ask("POST", "/real-links", { used: 5 }), 200, { used: 5 });
+    for (const used of [-1, 1.5, "6", null, 1001]) {
+      await expectReply(await ask("POST", "/real-links", { used }), 400, { error: "bad_request" });
+    }
+    expect(await realLinks()).toBe(5);
+    // Nobody else's count changes.
+    const other = await signIn("allowed-2");
+    await expectReply(await ask("GET", "/real-links", undefined, other), 200, { used: 0 });
+  });
 });

@@ -25,4 +25,4 @@ export async function expectReply(response: Response, status: number, body: unkn
 }
 
 export const emptyDatabase = () =>
-  env.DB.batch(["banks", "plaid_keys", "sessions", "users"].map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
+  env.DB.batch(["banks", "plaid_keys", "real_links", "sessions", "users"].map((table) => env.DB.prepare(`DELETE FROM ${table}`)));

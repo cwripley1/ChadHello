@@ -9,6 +9,7 @@ The server uses one Cloudflare D1 (SQLite) database, named `chadhello`.
 | `nonces` | One-time sign-in codes that haven't been used yet |
 | `plaid_keys` | Each person's Plaid keys, encrypted. One row each for test and real banks |
 | `banks` | Each linked bank's name and token, encrypted, and links that aren't finished yet |
+| `real_links` | How many of Plaid's real links each person has used |
 
 ## Changing the tables
 
