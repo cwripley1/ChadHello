@@ -68,13 +68,30 @@ data class FinanceState(
     val pending: List<PendingLink> = emptyList(),
     val productionLinks: Int = 0,
     val backedUp: Boolean = true,
-    /** New fake banks go through the server. Real ones never do yet. */
-    val useServer: Boolean = false
+    /** New fake banks go through the server. */
+    val useServer: Boolean = false,
+    /**
+     * Where the user pressed Move to server and every bank loaded there. The server then shows and links that
+     * kind of bank, and any copy still on the phone is only kept until the user deletes it.
+     */
+    val moved: Set<PlaidEnvironment> = emptySet()
 ) {
     fun secret(environment: PlaidEnvironment) = when (environment) {
         PlaidEnvironment.SANDBOX -> sandboxSecret
         PlaidEnvironment.PRODUCTION -> productionSecret
     }
+
+    /** The server links and holds these banks: fake ones once the switch is on, real ones once they've moved. */
+    fun onServer(environment: PlaidEnvironment) = when (environment) {
+        PlaidEnvironment.SANDBOX -> useServer
+        PlaidEnvironment.PRODUCTION -> environment in moved
+    }
+
+    /** Someone holds keys for these banks: the phone, or the server after a move. */
+    fun hasKeys(environment: PlaidEnvironment) = secret(environment).isNotEmpty() || environment in moved
+
+    /** Banks of this kind whose tokens are on the phone. */
+    fun phoneBanks(environment: PlaidEnvironment) = banks.filter { it.environment == environment }
 
     override fun toString() = "FinanceState" // Holds keys, so never print it.
 }
@@ -82,7 +99,7 @@ data class FinanceState(
 enum class SetupStep { ACCOUNT, KEYS, PACKAGE, SANDBOX, PRODUCTION, DONE }
 
 fun setupStep(state: FinanceState): SetupStep = when {
-    state.productionSecret.isNotEmpty() && state.packageReady -> SetupStep.DONE
+    state.hasKeys(PlaidEnvironment.PRODUCTION) && state.packageReady -> SetupStep.DONE
     state.sandboxSecret.isEmpty() && !state.hasAccount -> SetupStep.ACCOUNT
     state.sandboxSecret.isEmpty() -> SetupStep.KEYS
     !state.packageReady -> SetupStep.PACKAGE
@@ -131,6 +148,7 @@ fun FinanceState.toJson(): String = JSONObject()
     .put("production_links", productionLinks)
     .put("backed_up", backedUp)
     .put("use_server", useServer)
+    .put("moved", JSONArray(moved.map { it.name }))
     .toString()
 
 fun financeState(json: String): FinanceState {
@@ -150,7 +168,8 @@ fun financeState(json: String): FinanceState {
         },
         productionLinks = saved.getInt("production_links"),
         backedUp = saved.getBoolean("backed_up"),
-        useServer = saved.optBoolean("use_server") // Missing before 1.0.34.
+        useServer = saved.optBoolean("use_server"), // Missing before 1.0.34.
+        moved = saved.optJSONArray("moved")?.let { names -> (0 until names.length()).map { PlaidEnvironment.valueOf(names.getString(it)) }.toSet() }.orEmpty()
     )
 }
 

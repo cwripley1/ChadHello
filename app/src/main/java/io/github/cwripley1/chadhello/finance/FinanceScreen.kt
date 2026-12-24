@@ -72,6 +72,8 @@ private const val MAX_BACKUP_BYTES = 1_000_000
 private sealed interface Dialog {
     data class ConfirmLink(val kind: LinkKind) : Dialog
     data class ConfirmRemove(val bank: ShownBank) : Dialog
+    data class ConfirmMove(val environment: PlaidEnvironment) : Dialog
+    data class ConfirmDeleteCopy(val environment: PlaidEnvironment) : Dialog
     data object ConfirmStartOver : Dialog
     data object NewPassword : Dialog
     data class OldPassword(val file: Uri) : Dialog
@@ -88,9 +90,13 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val store = remember { FinanceStore(context) }
     val plaid = remember { PhoneFinanceRepository(store, context.packageName) }
-    val server = remember { ServerFinanceRepository(context.packageName, AccountStore(context)::sessionToken, store::update) }
+    val account = remember { AccountStore(context) }
+    val server = remember { ServerFinanceRepository(context.packageName, account::sessionToken, store::update) }
+    val realServer = remember {
+        ServerFinanceRepository(context.packageName, account::sessionToken, store::update, environment = PlaidEnvironment.PRODUCTION)
+    }
     var state by remember { mutableStateOf<FinanceState?>(null) }
-    var serverBanks by remember { mutableStateOf<List<ServerBank>>(emptyList()) }
+    var serverBanks by remember { mutableStateOf<Map<PlaidEnvironment, List<ServerBank>>>(emptyMap()) }
     var unreadable by remember { mutableStateOf(false) }
     var data by remember { mutableStateOf<Map<String, BankData>>(emptyMap()) }
     var busy by remember { mutableStateOf(false) }
@@ -106,14 +112,18 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
 
     // Compose can keep an old copy of a button's action, so the functions below read these when they run, not when they're drawn.
     val signedIn by rememberUpdatedState(hasSession)
-    /** Real banks never go through the server yet. */
-    fun useServer() = state?.let { it.useServer && it.environment == PlaidEnvironment.SANDBOX } == true
+    fun serverFor(environment: PlaidEnvironment) = if (environment == PlaidEnvironment.SANDBOX) server else realServer
+    /** New banks of the kind on screen go through the server. */
+    fun useServer() = state?.let { it.onServer(it.environment) } == true
+    /** Once banks have moved, the server shows them, and the phone's copy only waits to be deleted. */
+    fun FinanceState.shownPhoneBanks(signedIn: Boolean) = if (environment in moved && signedIn) emptyList() else phoneBanks(environment)
     val banks = state?.let { saved ->
-        saved.banks.filter { it.environment == saved.environment }.map { ShownBank(it.itemId, it.name, it.environment, onServer = false) }
-    }.orEmpty() + if (useServer() && hasSession) serverBanks.map { ShownBank(it.id, it.name, PlaidEnvironment.SANDBOX, onServer = true) } else emptyList()
-    val open = FinanceLock.unlocked || state?.let { it.banks.isEmpty() && !it.useServer } != false
+        saved.shownPhoneBanks(hasSession).map { ShownBank(it.itemId, it.name, it.environment, onServer = false) } +
+            if (useServer() && hasSession) serverBanks[saved.environment].orEmpty().map { ShownBank(it.id, it.name, saved.environment, onServer = true) } else emptyList()
+    }.orEmpty()
+    val open = FinanceLock.unlocked || state?.let { it.banks.isEmpty() && !it.useServer && it.moved.isEmpty() } != false
 
-    fun holder(bank: ShownBank): FinanceRepository = if (bank.onServer) server else plaid
+    fun holder(bank: ShownBank): FinanceRepository = if (bank.onServer) serverFor(bank.environment) else plaid
 
     /** Runs one action at a time and shows what went wrong, if anything. [always] is for work that can't be dropped. */
     fun run(always: Boolean = false, action: suspend () -> Unit) {
@@ -148,19 +158,27 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                 problem = userMessage(e)
             }
             attempt { plaid.finishPending() }
+            // Hands over unconfirmed links of both kinds, because the server reads the kind from each link.
             if (signedIn) attempt { server.finishPending() }
-            val saved = store.load()
+            var saved = store.load()
             state = saved
-            val onServer = saved.useServer && saved.environment == PlaidEnvironment.SANDBOX && signedIn
+            val environment = saved.environment
+            val holder = serverFor(environment)
+            val onServer = saved.onServer(environment) && signedIn
             if (onServer) attempt {
-                val list = server.banks()
-                serverBanks = list.banks
+                val list = holder.banks()
+                serverBanks = serverBanks + (environment to list.banks)
                 if (list.unfinished.isNotEmpty()) problem = "Still linking ${list.unfinished.joinToString()}. Pull down to try again."
                 if (list.expired.isNotEmpty()) problem = "Linking ${list.expired.joinToString()} took too long to finish. You'll need to link it again."
             }
-            val current = saved.banks.filter { it.environment == saved.environment }
+            // The server counts the real links it makes, so show whichever count is higher.
+            if (onServer && environment == PlaidEnvironment.PRODUCTION) attempt {
+                val used = realServer.realLinksUsed()
+                if (used > saved.productionLinks) saved = store.update { it.copy(productionLinks = maxOf(it.productionLinks, used)) }.also { state = it }
+            }
+            val current = saved.shownPhoneBanks(signedIn)
             val loading = current.map { bank -> scope.async { bank.itemId to plaid.load(bank.itemId) } } +
-                if (onServer) serverBanks.map { bank -> scope.async { bank.id to server.load(bank.id) } } else emptyList()
+                if (onServer) serverBanks[environment].orEmpty().map { bank -> scope.async { bank.id to holder.load(bank.id) } } else emptyList()
             data = loading.awaitAll().toMap()
         } finally {
             refreshing = false
@@ -180,9 +198,9 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
     }
 
     // Loads the banks once they're unlocked, and again after switching between fake and real ones.
-    LaunchedEffect(state?.environment, FinanceLock.unlocked, state == null, state?.useServer, hasSession) {
+    LaunchedEffect(state?.environment, FinanceLock.unlocked, state == null, state?.useServer, state?.moved, hasSession) {
         val saved = state ?: return@LaunchedEffect
-        if (saved.pending.isNotEmpty() || (FinanceLock.unlocked && (saved.banks.isNotEmpty() || saved.useServer))) run { refresh() }
+        if (saved.pending.isNotEmpty() || (FinanceLock.unlocked && (saved.banks.isNotEmpty() || saved.useServer || saved.moved.isNotEmpty()))) run { refresh() }
     }
 
     DisposableEffect(context) {
@@ -207,7 +225,7 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                 // Dropping this would waste a real link.
                 run(always = true) {
                     if (bankId == null) {
-                        val holder = if (linkingOnServer) server else plaid
+                        val holder = if (linkingOnServer) serverFor(state?.environment ?: PlaidEnvironment.SANDBOX) else plaid
                         holder.finishLink(result.publicToken, result.metadata.institution?.name ?: "Bank")
                     }
                     refresh()
@@ -242,8 +260,24 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
     fun link(kind: LinkKind) {
         signingIn = null
         val onServer = useServer()
+        val holder = if (onServer) serverFor(state?.environment ?: PlaidEnvironment.SANDBOX) else plaid
         linkingOnServer = onServer
-        openPlaid { (if (onServer) server else plaid).startLink(kind) }
+        openPlaid { holder.startLink(kind) }
+    }
+
+    fun mover(environment: PlaidEnvironment) = BankMove(serverFor(environment), plaid::finishPending, store::update)
+
+    /** Sends the keys, banks and link count only when the user asks. */
+    fun moveToServer(environment: PlaidEnvironment) = run {
+        state = mover(environment).move()
+        refresh()
+        notice = "Your banks are on your server, and each one loaded there. You can delete the phone's copy now."
+    }
+
+    fun deletePhoneCopy(environment: PlaidEnvironment) = run {
+        state = mover(environment).deletePhoneCopy()
+        refresh()
+        notice = "The phone's copy is deleted. Your banks are on your server."
     }
 
     fun askToLink(kind: LinkKind) {
@@ -330,10 +364,20 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                     if (saved.packageReady && saved.environment == PlaidEnvironment.SANDBOX && (hasSession || saved.useServer)) {
                         ServerCard(
                             saved.useServer, hasSession, busy,
-                            onChange = { on -> if (on) startUsingServer() else run { state = store.update { it.copy(useServer = false) } } }
+                            onChange = { on ->
+                                if (on) startUsingServer()
+                                else run { state = store.update { it.copy(useServer = false, moved = it.moved - PlaidEnvironment.SANDBOX) } }
+                            }
                         )
                     }
-                    if (saved.packageReady && saved.secret(saved.environment).isNotEmpty() && setupStep(saved) != SetupStep.SANDBOX) {
+                    if (hasSession || saved.environment in saved.moved) {
+                        MoveCard(
+                            saved, hasSession, busy,
+                            onMove = { dialog = Dialog.ConfirmMove(saved.environment) },
+                            onDelete = { dialog = Dialog.ConfirmDeleteCopy(saved.environment) }
+                        )
+                    }
+                    if (saved.packageReady && saved.hasKeys(saved.environment) && setupStep(saved) != SetupStep.SANDBOX) {
                         LinkCard(saved, busy, ::askToLink)
                     }
                     PlaidSetup(
@@ -388,17 +432,48 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                 run {
                     holder(shown.bank).remove(shown.bank.id)
                     data = data - shown.bank.id
-                    serverBanks = serverBanks.filter { it.id != shown.bank.id }
+                    serverBanks = serverBanks.mapValues { (_, list) -> list.filter { it.id != shown.bank.id } }
                     state = store.load()
                 }
             },
             onDismiss = { dialog = null }
         )
+        is Dialog.ConfirmMove -> {
+            val real = shown.environment == PlaidEnvironment.PRODUCTION
+            val names = state?.phoneBanks(shown.environment).orEmpty().joinToString { it.name }
+            ConfirmDialog(
+                title = if (real) "Move your banks to your server?" else "Move your fake banks to your server?",
+                text = movedThings(real, names).replaceFirstChar { it.uppercase() } +
+                    " go to your server, where they're encrypted. Nothing is linked again. Each bank is checked there before the server " +
+                    "takes over, and the phone keeps its copy until you delete it.",
+                action = "Move",
+                onConfirm = {
+                    dialog = null
+                    moveToServer(shown.environment)
+                },
+                onDismiss = { dialog = null }
+            )
+        }
+        is Dialog.ConfirmDeleteCopy -> {
+            val real = shown.environment == PlaidEnvironment.PRODUCTION
+            ConfirmDialog(
+                title = "Delete the phone's copy?",
+                text = "Each bank is checked on your server once more first. Then this phone deletes their tokens" +
+                    (if (real) " and your real Plaid secret" else "") + ". Your banks stay on your server." +
+                    if (real) " Any backup file you saved still holds the tokens, so keep it somewhere safe or delete it." else "",
+                action = "Delete",
+                onConfirm = {
+                    dialog = null
+                    deletePhoneCopy(shown.environment)
+                },
+                onDismiss = { dialog = null }
+            )
+        }
         Dialog.ConfirmStartOver -> ConfirmDialog(
             title = "Erase everything in Finance?",
             text = "This deletes your Plaid keys and linked banks from this phone. Real links you've used stay used, " +
                 "and without a backup you'd have to link those banks again." +
-                if (state?.useServer == true) " Fake banks on your server stay there." else "",
+                if (state?.let { it.useServer || it.moved.isNotEmpty() } == true) " Banks on your server stay there." else "",
             action = "Erase",
             onConfirm = {
                 dialog = null
@@ -436,6 +511,16 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
             onDismiss = { dialog = null }
         )
     }
+}
+
+/** What a move sends, as words: "your Sandbox keys and the tokens for My Bank". */
+private fun movedThings(real: Boolean, names: String): String {
+    val things = listOfNotNull(
+        if (real) "your real Plaid keys" else "your Sandbox keys",
+        if (real) "your count of real links" else null,
+        if (names.isEmpty()) null else "the tokens for $names"
+    )
+    return if (things.size == 1) things[0] else things.dropLast(1).joinToString() + " and " + things.last()
 }
 
 private fun userMessage(problem: Exception): String = when (problem) {
@@ -616,6 +701,33 @@ private fun ServerCard(on: Boolean, hasSession: Boolean, busy: Boolean, onChange
     }
 }
 
+/** Offers to move the banks on screen to the server, then to delete the phone's copy once they've moved. */
+@Composable
+private fun MoveCard(state: FinanceState, hasSession: Boolean, busy: Boolean, onMove: () -> Unit, onDelete: () -> Unit) {
+    val environment = state.environment
+    val real = environment == PlaidEnvironment.PRODUCTION
+    val onPhone = state.phoneBanks(environment).isNotEmpty() || (real && state.productionSecret.isNotEmpty())
+    when {
+        environment !in state.moved -> if (onPhone && hasSession) {
+            SectionCard(if (real) "Move your banks to your server" else "Move your fake banks to your server") {
+                Small(
+                    if (real) "Sends your real Plaid keys, these banks and your count of real links to your server. Nothing is linked again."
+                    else "Sends your Sandbox keys and these fake banks to your server."
+                )
+                Button(enabled = !busy, onClick = onMove) { Text("Move to server") }
+            }
+        }
+        !hasSession -> Text(SIGN_IN_AGAIN, color = MaterialTheme.colorScheme.error)
+        onPhone -> SectionCard("This phone still has a copy") {
+            Small(
+                if (real) "Your banks are on your server now. This phone still holds their tokens and your real Plaid secret."
+                else "Your fake banks are on your server now. This phone still holds their tokens."
+            )
+            Button(enabled = !busy, onClick = onDelete) { Text("Delete the phone's copy") }
+        }
+    }
+}
+
 @Composable
 private fun OptionsCard(
     state: FinanceState,
@@ -636,7 +748,7 @@ private fun OptionsCard(
         if (!open) return@SectionCard
         if (state.banks.isNotEmpty()) TextButton(enabled = !busy, onClick = onSaveBackup) { Text("Save a backup") }
         TextButton(enabled = !busy, onClick = onOpenBackup) { Text("Restore a backup") }
-        PlaidEnvironment.entries.filter { it != state.environment && state.secret(it).isNotEmpty() }.forEach {
+        PlaidEnvironment.entries.filter { it != state.environment && state.hasKeys(it) }.forEach {
             TextButton(enabled = !busy, onClick = { onSwitch(it) }) {
                 Text(if (it == PlaidEnvironment.SANDBOX) "Switch to fake banks" else "Switch to real banks")
             }
