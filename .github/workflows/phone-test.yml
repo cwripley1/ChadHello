@@ -1,0 +1,106 @@
+name: Phone test
+
+# Builds ChadHello Dev for a pull request labeled needs-phone-test, posts it as a test
+# prerelease tagged pr-<number>, and comments the install link on the pull request.
+# Prereleases never count as the latest release, so the updater and share link ignore them.
+# See "Phone test builds" in DEVELOPERS.md.
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened, closed]
+
+concurrency:
+  group: phone-test-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  PR: ${{ github.event.pull_request.number }}
+  TAG: pr-${{ github.event.pull_request.number }}
+
+jobs:
+  build:
+    # Only pull requests from this repository, never forks, since the build uses a secret.
+    if: >-
+      github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'needs-phone-test') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'needs-phone-test')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+
+      - name: Restore the debug signing key
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/debug.keystore"
+            echo "DEBUG_KEYSTORE_FILE=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
+            echo "SIGNED_WITH_OWN_KEY=yes" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No DEBUG_KEYSTORE_BASE64 secret, so this build uses a throwaway debug key. Google sign-in won't work in it."
+            echo "SIGNED_WITH_OWN_KEY=no" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build ChadHello Dev
+        run: |
+          ./gradlew assembleDebug --no-configuration-cache
+          cp app/build/outputs/apk/debug/app-debug.apk "ChadHello-Dev-pr$PR.apk"
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/debug.keystore"
+
+      - name: Post the test release and the install link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short="${SHA:0:7}"
+          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create "$TAG" "ChadHello-Dev-pr$PR.apk" --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" --prerelease --latest=false \
+            --title "Phone test: PR #$PR ($short)" \
+            --notes "ChadHello Dev built from pull request #$PR at $short, for testing on a phone. Deleted when the pull request closes."
+          link="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/ChadHello-Dev-pr$PR.apk"
+          if [ "$SIGNED_WITH_OWN_KEY" = yes ]; then
+            note="It installs over ChadHello Dev, and Google sign-in works."
+          else
+            note="This build uses a throwaway debug key: uninstall ChadHello Dev first, and Google sign-in won't work. Add the DEBUG_KEYSTORE_BASE64 secret to fix both (see Phone test builds in DEVELOPERS.md)."
+          fi
+          body=$(printf '%s\n' "<!-- phone-test-build -->" \
+            "**Phone test build** for $short: [install ChadHello Dev]($link)" \
+            "" \
+            "Open the link on your phone and install it. $note It's rebuilt on each push.")
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+            --jq '[.[] | select(.body | startswith("<!-- phone-test-build -->"))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
+          fi
+          echo "Install link: $link" >> "$GITHUB_STEP_SUMMARY"
+
+  clean-up:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete the test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true

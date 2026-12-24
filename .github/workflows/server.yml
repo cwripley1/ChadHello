@@ -3,7 +3,6 @@ name: Server
 # Tests the server on each pull request that changes it, and puts it online when that reaches main.
 on:
   pull_request:
-    branches: [main]
     paths: ['server/**', '.github/workflows/server.yml']
   push:
     branches: [main]

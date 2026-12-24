@@ -1,6 +1,6 @@
 # Server
 
-A small Cloudflare Worker that checks Google sign-ins, remembers who is signed in, and talks to Plaid for the Finance tab. It's online at `https://chadhello.cwripley1.workers.dev`. The app uses it for signing in, for fake banks if someone turns that on, and for real banks once someone moves them here.
+A small Cloudflare Worker that checks Google sign-ins, remembers who is signed in, talks to Plaid for the Finance tab, and can name plants with Pl@ntNet and Claude for Botany. It's online at `https://chadhello.cwripley1.workers.dev`. The app uses it for signing in, for fake banks if someone turns that on, and for real banks once someone moves them here.
 
 ## How signing in works
 
@@ -27,8 +27,14 @@ A small Cloudflare Worker that checks Google sign-ins, remembers who is signed i
 | `GET /plaid/banks/<id>` | Loads a bank's accounts, last 30 days of transactions and holdings |
 | `POST /plaid/banks/<id>/link-token` | The same as `/plaid/link-token`, for signing in again at that bank |
 | `DELETE /plaid/banks/<id>` | Ends Plaid's access to a bank, then deletes it |
+| `GET /botany/keys` | Says whether your Pl@ntNet and Claude keys are saved. Never returns them |
+| `PUT /botany/keys` | Checks a Pl@ntNet or Claude key with its service, then saves it encrypted |
+| `DELETE /botany/keys/<service>` | Deletes your `plantnet` or `claude` key |
+| `POST /botany/plantnet` | Asks Pl@ntNet which plant the photos show, with your key |
+| `POST /botany/claude/identify` | Asks Claude which plant the photos show, with your key |
+| `POST /botany/claude/pick` | Asks Claude which of Pl@ntNet's choices the photos show |
 
-`DELETE /me` and everything under `/plaid/` need a session. The Plaid ones also need you to still be on the allowed list. Test (Sandbox) and real (Production) banks each use their own keys, and a token's own prefix says which it is.
+`DELETE /me` and everything under `/plaid/` and `/botany/` need a session. The Plaid and Botany ones also need you to still be on the allowed list. Test (Sandbox) and real (Production) banks each use their own keys, and a token's own prefix says which it is.
 
 ## Banks
 
@@ -38,6 +44,17 @@ A small Cloudflare Worker that checks Google sign-ins, remembers who is signed i
 - **Moving a bank twice keeps one.** It's saved by Plaid's ID for the bank, so an interrupted move can be repeated.
 - **Deleting your data doesn't end Plaid's access.** `DELETE /me` only deletes what's stored here, so remove each bank first.
 
+## Plants
+
+The app doesn't use these yet. Until it does, it still calls Pl@ntNet and Claude itself with keys kept on the phone.
+
+- **Photos come as multipart form data,** so they aren't encoded twice: 1 to 5 JPEGs named `images`, each up to 3.5 MB, and an optional `place` hint for Claude. A request must say its size and be 12 MB at most.
+- **A pick sends Pl@ntNet's choices** as `choice` fields, in order, with up to 2 reference photos each as `reference1`, `reference2` and so on. It answers with `choice` counting from 1, or 0 if none fits.
+- **Pl@ntNet's answer is trimmed** to what the app shows: up to 3 choices, each with its names, score and Pl@ntNet's own reference photos.
+- **The prompts and model match the app's,** so the answers don't change when it moves to the server.
+- **Errors say which service and its status,** like `{"error": "service_error", "service": "claude", "status": 429}`, so the app can show its usual message. A status of 0 means it couldn't be reached or gave no usable answer, and `no_key` means the key isn't saved here.
+- **Don't store photos or answers.** They pass through to the phone.
+
 | File | What it does |
 |---|---|
 | `src/index.ts` | The endpoints |
@@ -46,6 +63,8 @@ A small Cloudflare Worker that checks Google sign-ins, remembers who is signed i
 | `src/plaid-routes.ts` | The endpoints under `/plaid/` |
 | `src/plaid.ts` | Calls Plaid, and saves each person's Plaid keys |
 | `src/banks.ts` | Links, loads and removes banks |
+| `src/botany-routes.ts` | The endpoints under `/botany/` |
+| `src/botany.ts` | Calls Pl@ntNet and Claude, and saves each person's keys for them |
 | `src/http.ts` | Reading requests and answering them |
 | `src/encryption.ts` | Encrypts what the database must not reveal |
 | `src/env.ts` | The Worker secrets the code expects |
@@ -79,11 +98,11 @@ Only the Google account IDs in the `ALLOWED_SUBS` Worker secret, separated by co
 
 ## Encryption key
 
-`TOKEN_KEYS` is a Worker secret that encrypts the Plaid keys and banks in the database, with AES-GCM. It looks like `1:<key>`, where the key is 32 random bytes in base64.
+`TOKEN_KEYS` is a Worker secret that encrypts the Plaid and Botany keys and banks in the database, with AES-GCM. It looks like `1:<key>`, where the key is 32 random bytes in base64.
 
 - **Keep a copy in a password manager.** If it's lost, everything it encrypted is lost too.
 - **To change it,** add a new one with the next number, like `1:<old key>,2:<new key>`. New values use the highest number. Keep the old one until nothing in the database starts with its number.
-- **If it's missing or wrong,** only the Plaid endpoints stop working.
+- **If it's missing or wrong,** only the Plaid and Botany endpoints stop working.
 - **On your PC,** put a different one in `.dev.vars`, which Git ignores.
 
 This PowerShell command copies a new one to the clipboard without showing it:
@@ -94,7 +113,8 @@ $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create
 
 ## Keep it private
 
-- Never return a Plaid key or bank token to the phone, or save one unencrypted.
+- Never return a Plaid, Pl@ntNet or Claude key or a bank token to the phone, or save one unencrypted.
+- Pl@ntNet takes its key in the address, so never log an address or an error that could hold one.
 - Store only the hash of a session token.
 - Store only Google's account ID (`sub`) for a person, never a name or email.
 - Never log a token, or an error message that could hold one.
