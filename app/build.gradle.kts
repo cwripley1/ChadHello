@@ -6,6 +6,9 @@ plugins {
 // Set by the release workflow (.github/workflows/release.yml). Local builds use the defaults.
 val ciVersionCode = providers.environmentVariable("VERSION_CODE").orNull?.toInt()
 val releaseKeystore = providers.environmentVariable("KEYSTORE_FILE").orNull
+// Set by the phone test workflow (.github/workflows/phone-test.yml) from the DEBUG_KEYSTORE_BASE64 secret,
+// so its builds share the developer's debug key: Google sign-in works and they install over local debug builds.
+val debugKeystore = providers.environmentVariable("DEBUG_KEYSTORE_FILE").orNull
 
 android {
     namespace = "io.github.cwripley1.chadhello"
@@ -24,6 +27,12 @@ android {
     }
 
     signingConfigs {
+        if (debugKeystore != null) {
+            // Keeps the standard debug store password, key alias and key password.
+            getByName("debug") {
+                storeFile = file(debugKeystore)
+            }
+        }
         if (releaseKeystore != null) {
             create("release") {
                 storeFile = file(releaseKeystore)
