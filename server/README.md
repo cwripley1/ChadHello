@@ -1,6 +1,6 @@
 # Server
 
-A small Cloudflare Worker that checks Google sign-ins, remembers who is signed in, talks to Plaid for the Finance tab, and can name plants with Pl@ntNet and Claude for Botany. It's online at `https://chadhello.cwripley1.workers.dev`. The app uses it for signing in, and for fake banks if someone turns that on.
+A small Cloudflare Worker that checks Google sign-ins, remembers who is signed in, talks to Plaid for the Finance tab, and can name plants with Pl@ntNet and Claude for Botany. It's online at `https://chadhello.cwripley1.workers.dev`. The app uses it for signing in, for fake banks if someone turns that on, and for real banks once someone moves them here.
 
 ## How signing in works
 
