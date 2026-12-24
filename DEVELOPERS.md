@@ -1,6 +1,6 @@
 # Developer guide
 
-ChadHello is an Android app that helps with three things: finding nearby homes and their schools, naming plants from photos, and seeing bank accounts in one place. A small server is being built so bank keys can move off the phone. So far the app uses it for signing in and for fake test banks.
+ChadHello is an Android app that helps with three things: finding nearby homes and their schools, naming plants from photos, and seeing bank accounts in one place. A small server lets bank keys move off the phone. The app uses it for signing in, and for banks that someone signed in chooses to move there.
 
 | Folder | What's in it | Read more |
 |---|---|---|
@@ -33,6 +33,18 @@ There are three builds, and they can sit side by side on one phone:
 | Debug, "ChadHello Dev" | the same, ending in `.debug` | Everyday work |
 | Staging | the same, ending in `.staging` | Checking the release build before it ships |
 
+### Phone test builds
+
+To test a pull request on your phone without a PC, add the `needs-phone-test` label to it. `phone-test.yml` then builds ChadHello Dev from the pull request, posts it as a test prerelease tagged `pr-<number>`, and comments an install link on the pull request. Open the link in your phone's browser and install it (allow your browser to install unknown apps the first time). Each new push rebuilds it, and the test release is deleted when the pull request closes. Test releases never count as the latest release, so the updater and the share link ignore them.
+
+The builds are signed with your own debug key from the `DEBUG_KEYSTORE_BASE64` repository secret, so Google sign-in works and they install over debug builds from your PC. To set it, on your PC run this, then paste the result as that secret in the repository's Settings > Secrets and variables > Actions:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | Set-Clipboard
+```
+
+Without the secret, the build still posts, but Google sign-in won't work in it, and Android makes you uninstall ChadHello Dev before installing it.
+
 ### Without a phone
 
 Create a virtual phone in Android Studio's Device Manager, then start it in the background with its name. `emulator.exe -list-avds` lists the names.
@@ -51,7 +63,7 @@ See [Server](server/README.md).
 
 ## Shipping
 
-Pull requests are tested by `check.yml`, and by `server.yml` if they change the server. Merging to `main` ships:
+Pull requests are tested by `check.yml`, and by `server.yml` if they change the server. Pull requests labeled `needs-phone-test` also get a [phone test build](#phone-test-builds). Merging to `main` ships:
 
 | What changed | What happens |
 |---|---|

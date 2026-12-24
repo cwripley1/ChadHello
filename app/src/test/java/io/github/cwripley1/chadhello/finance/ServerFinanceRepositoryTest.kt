@@ -39,6 +39,39 @@ class ServerFinanceRepositoryTest {
     }
 
     @Test
+    fun aRealBankRepositorySendsOnlyTheRealKeys() = runBlocking {
+        replies += 200 to """{"ok":true}"""
+        ServerFinanceRepository("app.id", { session }, { change -> change(state).also { state = it } }, fake.address, PlaidEnvironment.PRODUCTION).saveKeys(state)
+        val body = JSONObject(requests.single().body)
+        assertEquals("production client real-secret", "${body["environment"]} ${body["clientId"]} ${body["secret"]}")
+        assertFalse(requests.single().body.contains("sandbox-secret"))
+    }
+
+    @Test
+    fun linksRealBanksThroughTheServer() = runBlocking {
+        val realBanks = ServerFinanceRepository("app.id", { session }, { change -> change(state).also { state = it } }, fake.address, PlaidEnvironment.PRODUCTION)
+        replies += 200 to """{"linkToken":"link-1"}"""
+        replies += 200 to """{"id":"b1","name":"My Bank","environment":"production"}"""
+        replies += 200 to """{"banks":[{"id":"b0","name":"Fake","environment":"sandbox"},{"id":"b1","name":"My Bank","environment":"production"}],"unfinished":[],"expired":[]}"""
+        replies += 200 to """{"used":4}"""
+        assertEquals("link-1", realBanks.startLink(LinkKind.BANK))
+        assertEquals("production", JSONObject(requests[0].body)["environment"])
+        realBanks.finishLink("public-production-1", "My Bank")
+        assertTrue(state.pending.isEmpty())
+        assertEquals(1, state.productionLinks) // Counted on the phone too, as soon as the link is used.
+        assertFalse(state.sandboxDone)
+        assertEquals(listOf(ServerBank("b1", "My Bank")), realBanks.banks().banks)
+        assertEquals(4, realBanks.realLinksUsed())
+    }
+
+    @Test
+    fun listsOnlyFakeBanksForFakeBanks() = runBlocking {
+        // An older server sends no environment, and only had fake banks.
+        replies += 200 to """{"banks":[{"id":"b0","name":"Old"},{"id":"b1","name":"Real","environment":"production"}],"unfinished":[],"expired":[]}"""
+        assertEquals(listOf(ServerBank("b0", "Old")), repository.banks().banks)
+    }
+
+    @Test
     fun startsLinksAndSignIns() = runBlocking {
         replies += 200 to """{"linkToken":"link-1"}"""
         replies += 200 to """{"linkToken":"link-2"}"""

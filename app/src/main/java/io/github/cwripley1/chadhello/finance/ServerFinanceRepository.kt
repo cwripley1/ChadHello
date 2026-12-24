@@ -20,19 +20,20 @@ class ServerBanks(val banks: List<ServerBank>, val unfinished: List<String>, val
 const val SIGN_IN_AGAIN = "Your server needs you to sign in again. On the Homes tab, sign out if you're signed in, then sign in with Google."
 
 /**
- * Asks this app's own server to call Plaid, so bank tokens never reach the phone. Only for fake banks so far.
- * [token] gives the server session, or null without one. [update] changes what [FinanceStore] holds.
+ * Asks this app's own server to call Plaid, so bank tokens never reach the phone. Each one handles one [environment]:
+ * fake or real banks. [token] gives the server session, or null without one. [update] changes what [FinanceStore] holds.
  */
 class ServerFinanceRepository(
     private val packageName: String,
     private val token: suspend () -> String?,
     private val update: suspend ((FinanceState) -> FinanceState) -> FinanceState,
-    private val address: String = SERVER_URL
+    private val address: String = SERVER_URL,
+    val environment: PlaidEnvironment = PlaidEnvironment.SANDBOX
 ) : FinanceRepository {
 
-    /** Throws if Plaid doesn't accept the keys. Only ever sends the Sandbox ones. */
+    /** Throws if Plaid doesn't accept the keys. Only ever sends the ones for [environment]. */
     suspend fun saveKeys(state: FinanceState) {
-        val keys = JSONObject().put("environment", "sandbox").put("clientId", state.clientId).put("secret", state.sandboxSecret)
+        val keys = JSONObject().put("environment", environment.serverName).put("clientId", state.clientId).put("secret", state.secret(environment))
         ask("PUT", "/plaid/keys", keys)
     }
 
@@ -41,7 +42,7 @@ class ServerFinanceRepository(
             LinkKind.BANK -> "bank"
             LinkKind.BROKERAGE -> "brokerage"
         }
-        return linkToken("/plaid/link-token", JSONObject().put("kind", name))
+        return linkToken("/plaid/link-token", JSONObject().put("kind", name).put("environment", environment.serverName))
     }
 
     override suspend fun startSignIn(bankId: String): String = linkToken("/plaid/banks/$bankId/link-token", JSONObject())
@@ -56,7 +57,7 @@ class ServerFinanceRepository(
 
     override suspend fun finishLink(publicToken: String, bankName: String) {
         // The link is already used up by now, so note it before anything can fail.
-        update { it.withPending(PendingLink(publicToken, bankName, PlaidEnvironment.SANDBOX, onServer = true)) }
+        update { it.withPending(PendingLink(publicToken, bankName, environment, onServer = true)) }
         finishPending()
     }
 
@@ -67,16 +68,33 @@ class ServerFinanceRepository(
                 val (status, reply) = send("POST", "/plaid/banks", JSONObject().put("publicToken", link.publicToken).put("name", link.name))
                 // The server saves a link before it asks Plaid, so after Plaid's error it's the server that tries again.
                 val settled = status == 200 || (status in 400..499 && status != 401) || errorIn(reply) == "plaid_error"
-                if (settled) update { it.copy(pending = it.pending - link, sandboxDone = it.sandboxDone || status == 200) }
+                val fake = status == 200 && link.environment == PlaidEnvironment.SANDBOX
+                if (settled) update { it.copy(pending = it.pending - link, sandboxDone = it.sandboxDone || fake) }
                 if (status != 200) throw problem(status, reply)
             }
         }
     }
 
+    /** The banks for [environment]. The server lists both kinds, and a server from before real banks only fake ones. */
     suspend fun banks(): ServerBanks = read(ask("GET", "/plaid/banks")) {
         fun names(list: String) = getJSONArray(list).let { names -> (0 until names.length()).map(names::getString) }
-        ServerBanks(getJSONArray("banks").objects().map { ServerBank(it.getString("id"), it.getString("name")) }, names("unfinished"), names("expired"))
+        val banks = getJSONArray("banks").objects()
+            .filter { it.optString("environment", "sandbox") == environment.serverName }
+            .map { ServerBank(it.getString("id"), it.getString("name")) }
+        ServerBanks(banks, names("unfinished"), names("expired"))
     }
+
+    /** Hands the server a bank this phone already holds, without linking it again. Returns its id on the server. Safe to repeat. */
+    suspend fun importBank(bank: LinkedBank): String {
+        require(bank.environment == environment)
+        val body = JSONObject().put("accessToken", bank.accessToken).put("name", bank.name)
+        return read(ask("POST", "/plaid/banks/import", body)) { getString("id") }
+    }
+
+    /** Tells the server how many real links the phone used. The server keeps the higher count, and returns it. */
+    suspend fun addRealLinks(used: Int): Int = read(ask("POST", "/plaid/real-links", JSONObject().put("used", used))) { getInt("used") }
+
+    suspend fun realLinksUsed(): Int = read(ask("GET", "/plaid/real-links")) { getInt("used") }
 
     /** One bank failing is shown on its own card, so it doesn't hide the others. */
     override suspend fun load(bankId: String): BankData = try {
@@ -133,10 +151,15 @@ class ServerFinanceRepository(
         "signed_out" -> ServiceException(SIGN_IN_AGAIN)
         "plaid_error" -> plaidProblem(errorIn(reply, "code"))
         "invalid_keys" -> plaidProblem("INVALID_API_KEYS")
-        "no_keys" -> ServiceException("Your server doesn't have your Plaid test keys. Turn the server switch off and on again.")
+        "no_keys" -> ServiceException(
+            if (environment == PlaidEnvironment.SANDBOX) "Your server doesn't have your Plaid test keys. Turn the server switch off and on again."
+            else "Your server doesn't have your real Plaid keys. Press Move to server again."
+        )
         "no_such_bank" -> ServiceException("That bank isn't linked anymore.")
         else -> ServiceException(if (status == 401) SIGN_IN_AGAIN else TROUBLE)
     }
+
+    private val PlaidEnvironment.serverName get() = name.lowercase()
 
     private companion object {
         const val TROUBLE = "Your server is having trouble. Try again in a few minutes."

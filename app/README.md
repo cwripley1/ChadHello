@@ -97,14 +97,20 @@ Shows bank, card and investment accounts through Plaid, with each user's own key
 
 | | Calls Plaid from | Used for |
 |---|---|---|
-| `PhoneFinanceRepository` | The phone | Real banks, and everything for anyone without a server session |
-| `ServerFinanceRepository` | The [server](../server/README.md) | Fake banks, once someone signed in turns on **Link fake banks through my server** |
+| `PhoneFinanceRepository` | The phone | Everything for anyone without a server session, and banks that haven't moved |
+| `ServerFinanceRepository` | The [server](../server/README.md) | Fake banks once someone signed in turns on **Link fake banks through my server**, and real banks once they've moved |
 
-Real banks will move to the server later.
+**Moving banks to the server** (`BankMove.kt`): someone signed in presses **Move to server**, for real or fake banks.
+
+1. It finishes any link that was cut short, then sends that kind's Plaid keys, the banks' tokens and, for real banks, the count of real links used.
+2. It checks that every bank loads through the server. Only then does the server take over, and new banks of that kind link through it.
+3. The phone keeps its copy until the user presses **Delete the phone's copy**, which checks every bank again first. For real banks it also deletes the Production secret. Sandbox keys stay, so the server switch can still be turned off.
+
+Every step is safe to repeat, because the server saves each bank once. The other kind of bank never moves with it.
 
 - **Never ship a shared Plaid key.** Plaid says not to create link tokens or keep access tokens in a mobile app. It's only acceptable here because everyone uses their own keys.
 - **Keep Plaid calls behind the `FinanceRepository` interface.** It never hands out tokens, so the screen doesn't care who holds them.
-- **Send keys to the server only when the user asks,** and never the Production ones yet.
+- **Send keys and tokens to the server only when the user asks,** with the switch or **Move to server**.
 - **Never lose a linked bank.** Plaid's free Trial allows 10 real banks ever, and removing one doesn't give its place back. Save the public token before exchanging it, never drop a finished link, and never delete saved data just because it can't be decrypted.
 - **Don't save balances or transactions.** They stay in memory.
 - **Backups:** `TokenBackup.kt` makes a password-protected file without the Plaid keys. Keep it able to read version 1 files.
