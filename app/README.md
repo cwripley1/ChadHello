@@ -138,4 +138,4 @@ What still needs a phone: real Google sign-in, real banks and outside services, 
   ```
 
 - **Add a picture** by adding a test to `ScreenshotTest` that opens the screen with `openApp()` and calls `capture()`, then re-record.
-- Pictures need `@GraphicsMode(NATIVE)`, the fixed colors that `openApp` sets, and the screen size in `robolectric.properties`, so they come out the same on every computer. Differences under 0.1% of pixels are ignored.
+- Pictures need `@GraphicsMode(NATIVE)`, ChadHello's fixed colors (the app never takes colors from the wallpaper), and the screen size in `robolectric.properties`, so they come out the same on every computer. Differences under 0.1% of pixels are ignored.
