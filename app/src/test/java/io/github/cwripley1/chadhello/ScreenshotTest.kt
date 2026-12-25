@@ -111,6 +111,29 @@ class ScreenshotTest {
         capture("finance", dark)
     }
 
+    private fun financeOpen(dark: Boolean) {
+        theme(dark)
+        FakeServerReplies.bankWithCard(server)
+        FinanceLock.unlock()
+        signedInWithSession("Test User")
+        compose.openApp(server = server)
+        tab("Finance").performClick()
+        compose.waitForText("3 accounts")
+        compose.onNodeWithText(FakeServerReplies.BANK_NAME).performClick()
+        compose.waitForText("Checking ••0000")
+        capture("finance_open", dark)
+    }
+
+    private fun financeEmpty(dark: Boolean) {
+        theme(dark)
+        FakeServerReplies.nothingSetUp(server)
+        signedInWithSession("Test User")
+        compose.openApp(server = server)
+        tab("Finance").performClick()
+        compose.waitForText("Add a bank")
+        capture("finance_empty", dark)
+    }
+
     private fun financeLocked(dark: Boolean) {
         openSetUp(dark)
         tab("Finance").performClick()
@@ -200,6 +223,10 @@ class ScreenshotTest {
     @Test fun botanyDark() = botany(dark = true)
     @Test fun financeLight() = finance(dark = false)
     @Test fun financeDark() = finance(dark = true)
+    @Test fun financeOpenLight() = financeOpen(dark = false)
+    @Test fun financeOpenDark() = financeOpen(dark = true)
+    @Test fun financeEmptyLight() = financeEmpty(dark = false)
+    @Test fun financeEmptyDark() = financeEmpty(dark = true)
     @Test fun financeLockedLight() = financeLocked(dark = false)
     @Test fun financeLockedDark() = financeLocked(dark = true)
     @Test fun botanySignedOutLight() = botanySignedOut(dark = false)

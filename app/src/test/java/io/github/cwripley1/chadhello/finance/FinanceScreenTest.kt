@@ -5,6 +5,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -45,10 +47,47 @@ class FinanceScreenTest {
         FakeServerReplies.everythingSetUp(server)
         FinanceLock.unlock()
         openFinance()
-        compose.waitForText("${FakeServerReplies.BANK_NAME} ▾").assertIsDisplayed()
+        compose.waitForText(FakeServerReplies.BANK_NAME).assertIsDisplayed()
         compose.waitForText("Test mode: all of this is fake").assertIsDisplayed()
         compose.waitForText("2 accounts")
         assertEquals(emptyList<String>(), server.unanswered)
+    }
+
+    @Test
+    fun aBankShowsOneNetTotalUntilTapped() {
+        FakeServerReplies.bankWithCard(server)
+        FinanceLock.unlock()
+        openFinance()
+        compose.waitForText("3 accounts")
+        // 8,120.50 + 5,600.00 - 1,240.30 owed on the card
+        compose.onAllNodesWithText("$12,480.20").assertCountEquals(2)
+        compose.onNodeWithText("Checking ••0000").assertDoesNotExist()
+        compose.onNodeWithText(FakeServerReplies.BANK_NAME).performClick()
+        compose.waitForText("Checking ••0000").assertIsDisplayed()
+        compose.onNodeWithText("$8,120.50").assertIsDisplayed()
+        compose.onNodeWithText("Credit card · owed").assertIsDisplayed()
+        compose.onNodeWithText("−$1,240.30").assertIsDisplayed()
+        compose.onNodeWithText(FakeServerReplies.BANK_NAME).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Checking ••0000").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun aBankThatNeedsSignInSaysSo() {
+        FakeServerReplies.bankWithCard(server, signIn = true)
+        FinanceLock.unlock()
+        openFinance()
+        compose.waitForText("Sign in again").assertIsDisplayed()
+    }
+
+    @Test
+    fun thePlusButtonOpensTheSheet() {
+        FakeServerReplies.everythingSetUp(server)
+        FinanceLock.unlock()
+        openFinance()
+        compose.waitForText("2 accounts")
+        compose.onNodeWithText("Add", useUnmergedTree = true).performClick()
+        compose.waitForText("Bank or card").assertIsDisplayed()
+        compose.onNodeWithText("Test mode: log in to a fake bank", substring = true).assertIsDisplayed()
     }
 
     @Test

@@ -18,6 +18,17 @@ object FakeServerReplies {
         server["GET /plaid/real-links"] = 200 to """{"used":0}"""
     }
 
+    /** Like [everythingSetUp], but the fake bank also has a credit card with money owed, and wants a new sign-in when [signIn] is true. */
+    fun bankWithCard(server: FakeChadHelloServer, signIn: Boolean = false) {
+        everythingSetUp(server)
+        server["GET /plaid/banks/b1"] = 200 to """{
+            "accounts":[
+                {"account_id":"a1","name":"Checking","mask":"0000","type":"depository","subtype":"checking","balances":{"current":8120.5,"iso_currency_code":"USD"}},
+                {"account_id":"a2","name":"Savings","mask":"1111","type":"depository","subtype":"savings","balances":{"current":5600,"iso_currency_code":"USD"}},
+                {"account_id":"a3","name":"Credit card","mask":"3333","type":"credit","subtype":"credit card","balances":{"current":1240.3,"limit":5000,"iso_currency_code":"USD"}}],
+            "transactions":[],"holdings":[],"securities":[],"errors":[],"needsSignIn":$signIn}"""
+    }
+
     /** A new account: the server holds no keys and no banks yet. */
     fun nothingSetUp(server: FakeChadHelloServer) {
         server["GET /botany/keys"] = 200 to """{"plantnet":false,"claude":false}"""

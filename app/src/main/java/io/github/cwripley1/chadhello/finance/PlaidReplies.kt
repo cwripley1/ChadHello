@@ -59,7 +59,8 @@ fun parseAccounts(reply: JSONObject): List<Account> = read {
             mask = it.textOrNull("mask").orEmpty(),
             type = it.textOrNull("type").orEmpty(),
             balance = balances.numberOrNull("current") ?: balances.numberOrNull("available"),
-            currency = balances.currency()
+            currency = balances.currency(),
+            subtype = it.textOrNull("subtype").orEmpty()
         )
     }
 }
