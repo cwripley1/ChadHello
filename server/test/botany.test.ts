@@ -192,18 +192,46 @@ test.each<[string, unknown]>([
   expect(await rows()).toHaveLength(0);
 });
 
-test("needs a session, and to still be on the allowed list", async () => {
+test("needs a session from an account that still exists", async () => {
   for (const token of [null, "x".repeat(43)]) {
     await expectReply(await put(token, { service: "plantnet", key: PLANTNET_KEY }), 401, { error: "signed_out" });
     await expectReply(await get(token), 401, { error: "signed_out" });
     await expectReply(await upload("/botany/plantnet", token, photos(1)), 401, { error: "signed_out" });
   }
   const token = await withBothKeys();
-  const changes = { ALLOWED_SUBS: "allowed-2" };
-  await expectReply(await get(token, changes), 401, { error: "signed_out" });
-  await expectReply(await upload("/botany/claude/identify", token, photos(1), changes), 401, { error: "signed_out" });
-  await expectReply(await send(call("DELETE", "/botany/keys/claude", token, undefined, changes)), 401, { error: "signed_out" });
+  await env.DB.prepare("DELETE FROM users WHERE sub = 'allowed-1'").run();
+  await expectReply(await get(token), 401, { error: "signed_out" });
+  await expectReply(await upload("/botany/claude/identify", token, photos(1)), 401, { error: "signed_out" });
+  await expectReply(await send(call("DELETE", "/botany/keys/claude", token)), 401, { error: "signed_out" });
   expect(calls).toHaveLength(0);
+});
+
+test("each person's calls use only their own keys", async () => {
+  const OTHER_PLANTNET = "2b10FriendsPlantNetKey000";
+  const OTHER_CLAUDE = "sk-ant-api03-FriendsClaudeKey_00000000";
+  const mine = await withBothKeys("allowed-1");
+  const friend = await signIn("friend-1");
+  await expectReply(await get(friend), 200, { plantnet: false, claude: false });
+  await expectReply(await upload("/botany/plantnet", friend, photos(1)), 409, { error: "no_key" });
+  await expectReply(await upload("/botany/claude/identify", friend, photos(1)), 409, { error: "no_key" });
+  expect(calls).toHaveLength(0);
+
+  await expectReply(await put(friend, { service: "plantnet", key: OTHER_PLANTNET }), 200, { ok: true });
+  await expectReply(await put(friend, { service: "claude", key: OTHER_CLAUDE }), 200, { ok: true });
+  expect(await loadBotanyKey(env, "allowed-1", "plantnet")).toBe(PLANTNET_KEY);
+  expect(await loadBotanyKey(env, "allowed-1", "claude")).toBe(CLAUDE_KEY);
+  calls = [];
+
+  await upload("/botany/plantnet", friend, photos(1));
+  await upload("/botany/claude/identify", friend, photos(1));
+  await upload("/botany/plantnet", mine, photos(1));
+  await upload("/botany/claude/identify", mine, photos(1));
+  const used = calls.map((request) => new URL(request.url).searchParams.get("api-key") ?? claudeKeyOf(request)?.replace(/^Bearer /, ""));
+  expect(used).toEqual([OTHER_PLANTNET, OTHER_CLAUDE, PLANTNET_KEY, CLAUDE_KEY]);
+
+  // Removing a key removes only the friend's.
+  await expectReply(await send(call("DELETE", "/botany/keys/claude", friend)), 200, { ok: true });
+  await expectReply(await get(mine), 200, { plantnet: true, claude: true });
 });
 
 test("removes one key at a time", async () => {

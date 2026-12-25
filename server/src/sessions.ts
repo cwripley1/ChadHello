@@ -24,6 +24,19 @@ export async function useNonce(db: D1Database, nonce: string): Promise<boolean> 
   return row !== null && row.expires_at > now();
 }
 
+/**
+ * Saves the user if there's room, and says whether they're saved. Someone already saved always gets back in, and
+ * [always] gets in even when the server is full. Counting and saving are one statement, so two new people signing in
+ * at once can't both take the last place.
+ */
+export async function admitUser(db: D1Database, sub: string, always: boolean, max: number): Promise<boolean> {
+  const saved = await db
+    .prepare("INSERT OR IGNORE INTO users (sub, created_at) SELECT ?1, ?2 WHERE ?3 OR (SELECT COUNT(*) FROM users) < ?4 RETURNING sub")
+    .bind(sub, now(), always ? 1 : 0, max)
+    .first<string>("sub");
+  return saved !== null || (await db.prepare("SELECT 1 AS found FROM users WHERE sub = ?").bind(sub).first()) !== null;
+}
+
 /** Saves the user if they're new. The returned token exists only on their phone: the database has its hash. */
 export async function createSession(db: D1Database, sub: string): Promise<{ token: string; expiresAt: number }> {
   const token = randomToken();
