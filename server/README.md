@@ -46,12 +46,12 @@ A small Cloudflare Worker that checks Google sign-ins, remembers who is signed i
 
 ## Plants
 
-The app doesn't use these yet. Until it does, it still calls Pl@ntNet and Claude itself with keys kept on the phone.
+The app calls Pl@ntNet and Claude only through these, with each person's own keys.
 
 - **Photos come as multipart form data,** so they aren't encoded twice: 1 to 5 JPEGs named `images`, each up to 3.5 MB, and an optional `place` hint for Claude. A request must say its size and be 12 MB at most.
 - **A pick sends Pl@ntNet's choices** as `choice` fields, in order, with up to 2 reference photos each as `reference1`, `reference2` and so on. It answers with `choice` counting from 1, or 0 if none fits.
 - **Pl@ntNet's answer is trimmed** to what the app shows: up to 3 choices, each with its names, score and Pl@ntNet's own reference photos.
-- **The prompts and model match the app's,** so the answers don't change when it moves to the server.
+- **The prompts and model live here.** Don't tell Claude Pl@ntNet's scores, so that it judges the photos, and never name a real plant in a prompt, even as an example. Haiku 5.5 rejects `temperature`, `top_p` and `top_k`, and `max_tokens` includes its thinking. Pl@ntNet's key goes in its web address, so never log that address. Keep the model's name the same as `CLAUDE_MODEL` in the app, which names it in the PDF report.
 - **Errors say which service and its status,** like `{"error": "service_error", "service": "claude", "status": 429}`, so the app can show its usual message. A status of 0 means it couldn't be reached or gave no usable answer, and `no_key` means the key isn't saved here.
 - **Don't store photos or answers.** They pass through to the phone.
 
