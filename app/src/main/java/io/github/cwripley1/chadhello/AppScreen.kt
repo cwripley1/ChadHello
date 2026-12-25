@@ -23,11 +23,11 @@ import kotlinx.coroutines.launch
 private enum class Section(val label: String, val icon: String) { HOMES("Homes", "🏠"), BOTANY("Botany", "🌵"), FINANCE("Finance", "💵") }
 
 /**
- * [name] is null for someone who skipped signing in. [expired] means they need to sign in to the server again,
- * and [hasSession] that they're signed in to it.
+ * [name] is null for someone who skipped signing in. [expired] means they need to sign in to the server again.
+ * [needsServer] says why Botany and Finance can't use the server, or is null when they can.
  */
 @Composable
-fun AppScreen(name: String?, expired: Boolean, hasSession: Boolean, onSignedIn: suspend (SignedIn) -> Unit, onSignOut: () -> Unit) {
+fun AppScreen(name: String?, expired: Boolean, needsServer: String?, onSignedIn: suspend (SignedIn) -> Unit, onSignOut: () -> Unit) {
     val pager = rememberPagerState { Section.entries.size }
     val scope = rememberCoroutineScope()
     Scaffold(
@@ -50,8 +50,8 @@ fun AppScreen(name: String?, expired: Boolean, hasSession: Boolean, onSignedIn: 
         HorizontalPager(pager, Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding(), beyondViewportPageCount = Section.entries.size - 1) { page ->
             when (Section.entries[page]) {
                 Section.HOMES -> NearestHomeScreen(name, expired, onSignedIn, onSignOut)
-                Section.BOTANY -> BotanyScreen(hasSession, expired)
-                Section.FINANCE -> FinanceScreen(hasSession)
+                Section.BOTANY -> BotanyScreen(needsServer)
+                Section.FINANCE -> FinanceScreen(needsServer)
             }
         }
     }

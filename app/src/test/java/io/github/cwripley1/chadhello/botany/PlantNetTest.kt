@@ -40,7 +40,7 @@ class PlantNetTest {
             "Content-Type: image/jpeg\r\n\r\nONE\r\n" +
             "--b\r\nContent-Disposition: form-data; name=\"images\"; filename=\"photo2.jpg\"\r\n" +
             "Content-Type: image/jpeg\r\n\r\nTWO\r\n--b--\r\n",
-        String(plantNetBody(listOf("ONE".toByteArray(), "TWO".toByteArray()), "b"))
+        String(formBody(photoFields("images", listOf("ONE".toByteArray(), "TWO".toByteArray())), "b"))
     )
 
     @Test

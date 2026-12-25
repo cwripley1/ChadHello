@@ -2,7 +2,7 @@ package io.github.cwripley1.chadhello.shared
 
 import android.content.Context
 
-/** The services a user can add their own key for. [entry] is the name it's stored under. */
+/** The services a user can add their own key for. [entry] is the name an older version stored it under on the phone. */
 enum class KeyService(val label: String, val entry: String, val keysPage: String) {
     PLANTNET("Pl@ntNet", "plantnet", "https://my.plantnet.org/settings/api-key"),
     CLAUDE("Claude", "encrypted", "https://platform.claude.com/settings/keys") // Name kept from 1.0.15.
@@ -26,27 +26,24 @@ private fun claudeKeyProblem(key: String): String? = when {
 }
 
 /**
- * Keeps the user's own API keys on this phone, encrypted with a key that never leaves Android's Keystore.
- * The file is left out of backups in res/xml. Call these off the main thread.
+ * The Pl@ntNet and Claude keys that older versions of the app kept on this phone, encrypted with a key that never leaves
+ * Android's Keystore. Botany only reads them to move them to the server, then deletes them. The file is left out of
+ * backups in res/xml. Call these off the main thread.
  */
-class ApiKeyStore(context: Context) {
+class OldPhoneKeys(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences("claude_key", Context.MODE_PRIVATE)
     private val cipher = PhoneCipher("claude_api_key")
 
-    fun load(service: KeyService): String? {
-        val saved = preferences.getString(service.entry, null) ?: return null
-        return try {
-            cipher.decrypt(saved)
+    /** Each key this phone still has. One Android can't decrypt anymore, for example after a restore, is deleted. */
+    fun load(): Map<KeyService, String> = KeyService.entries.mapNotNull { service ->
+        val saved = preferences.getString(service.entry, null) ?: return@mapNotNull null
+        try {
+            service to cipher.decrypt(saved)
         } catch (_: Exception) {
-            // Android can lose the encryption key, for example after a restore. The user enters theirs again.
             clear(service)
             null
         }
-    }
-
-    fun save(service: KeyService, apiKey: String) {
-        preferences.edit().putString(service.entry, cipher.encrypt(apiKey)).commit()
-    }
+    }.toMap()
 
     fun clear(service: KeyService) {
         preferences.edit().remove(service.entry).commit()

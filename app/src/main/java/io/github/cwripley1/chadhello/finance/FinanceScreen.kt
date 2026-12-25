@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -24,7 +23,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -43,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -75,26 +72,28 @@ private sealed interface Dialog {
     data class ConfirmMove(val environment: PlaidEnvironment) : Dialog
     data class ConfirmDeleteCopy(val environment: PlaidEnvironment) : Dialog
     data object ConfirmStartOver : Dialog
-    data object NewPassword : Dialog
     data class OldPassword(val file: Uri) : Dialog
 }
 
-/** A linked bank on the screen. [onServer] says who holds its token: the server or this phone. */
-private data class ShownBank(val id: String, val name: String, val environment: PlaidEnvironment, val onServer: Boolean)
+/** A bank on the screen. The server holds its token. */
+private data class ShownBank(val id: String, val name: String, val environment: PlaidEnvironment)
 
-/** [hasSession] is true while the user is signed in to this app's server. */
+/**
+ * Finance reaches Plaid only through ChadHello's server, which keeps the user's Plaid keys and bank tokens.
+ * [needsServer] says why the server can't be used right now, or is null when it can.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
+fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { FinanceStore(context) }
-    val plaid = remember { PhoneFinanceRepository(store, context.packageName) }
     val account = remember { AccountStore(context) }
     val server = remember { ServerFinanceRepository(context.packageName, account::sessionToken, store::update) }
     val realServer = remember {
         ServerFinanceRepository(context.packageName, account::sessionToken, store::update, environment = PlaidEnvironment.PRODUCTION)
     }
+    val hasSession = needsServer == null
     var state by remember { mutableStateOf<FinanceState?>(null) }
     var serverBanks by remember { mutableStateOf<Map<PlaidEnvironment, List<ServerBank>>>(emptyMap()) }
     var unreadable by remember { mutableStateOf(false) }
@@ -106,24 +105,12 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
     var dialog by remember { mutableStateOf<Dialog?>(null) }
     // Survives Android closing the app while the user is at their bank.
     var signingIn by rememberSaveable { mutableStateOf<String?>(null) }
-    var linkingOnServer by rememberSaveable { mutableStateOf(false) }
-    // Plain remember, so the password isn't written to the app's saved screen state.
-    var backupPassword by remember { mutableStateOf<String?>(null) }
 
     // Compose can keep an old copy of a button's action, so the functions below read these when they run, not when they're drawn.
     val signedIn by rememberUpdatedState(hasSession)
     fun serverFor(environment: PlaidEnvironment) = if (environment == PlaidEnvironment.SANDBOX) server else realServer
-    /** New banks of the kind on screen go through the server. */
-    fun useServer() = state?.let { it.onServer(it.environment) } == true
-    /** Once banks have moved, the server shows them, and the phone's copy only waits to be deleted. */
-    fun FinanceState.shownPhoneBanks(signedIn: Boolean) = if (environment in moved && signedIn) emptyList() else phoneBanks(environment)
-    val banks = state?.let { saved ->
-        saved.shownPhoneBanks(hasSession).map { ShownBank(it.itemId, it.name, it.environment, onServer = false) } +
-            if (useServer() && hasSession) serverBanks[saved.environment].orEmpty().map { ShownBank(it.id, it.name, saved.environment, onServer = true) } else emptyList()
-    }.orEmpty()
-    val open = FinanceLock.unlocked || state?.let { it.banks.isEmpty() && !it.useServer && it.moved.isEmpty() } != false
-
-    fun holder(bank: ShownBank): FinanceRepository = if (bank.onServer) serverFor(bank.environment) else plaid
+    val banks = state?.let { saved -> serverBanks[saved.environment].orEmpty().map { ShownBank(it.id, it.name, saved.environment) } }.orEmpty()
+    val open = FinanceLock.unlocked || state?.let { it.serverKeys.isEmpty() && it.banks.isEmpty() && it.moved.isEmpty() } != false
 
     /** Runs one action at a time and shows what went wrong, if anything. [always] is for work that can't be dropped. */
     fun run(always: Boolean = false, action: suspend () -> Unit) {
@@ -147,6 +134,7 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
     }
 
     suspend fun refresh() {
+        if (!signedIn) return
         refreshing = true
         try {
             /** The banks that are already linked can still load if this fails. */
@@ -157,29 +145,29 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
             } catch (e: Exception) {
                 problem = userMessage(e)
             }
-            attempt { plaid.finishPending() }
             // Hands over unconfirmed links of both kinds, because the server reads the kind from each link.
-            if (signedIn) attempt { server.finishPending() }
+            attempt { server.finishPending() }
+            attempt {
+                val keys = server.savedKeys()
+                state = store.update { it.copy(serverKeys = keys) }
+            }
             var saved = store.load()
             state = saved
             val environment = saved.environment
+            if (environment !in saved.serverKeys) return
             val holder = serverFor(environment)
-            val onServer = saved.onServer(environment) && signedIn
-            if (onServer) attempt {
+            attempt {
                 val list = holder.banks()
                 serverBanks = serverBanks + (environment to list.banks)
                 if (list.unfinished.isNotEmpty()) problem = "Still linking ${list.unfinished.joinToString()}. Pull down to try again."
                 if (list.expired.isNotEmpty()) problem = "Linking ${list.expired.joinToString()} took too long to finish. You'll need to link it again."
             }
             // The server counts the real links it makes, so show whichever count is higher.
-            if (onServer && environment == PlaidEnvironment.PRODUCTION) attempt {
+            if (environment == PlaidEnvironment.PRODUCTION) attempt {
                 val used = realServer.realLinksUsed()
                 if (used > saved.productionLinks) saved = store.update { it.copy(productionLinks = maxOf(it.productionLinks, used)) }.also { state = it }
             }
-            val current = saved.shownPhoneBanks(signedIn)
-            val loading = current.map { bank -> scope.async { bank.itemId to plaid.load(bank.itemId) } } +
-                if (onServer) serverBanks[environment].orEmpty().map { bank -> scope.async { bank.id to holder.load(bank.id) } } else emptyList()
-            data = loading.awaitAll().toMap()
+            data = serverBanks[environment].orEmpty().map { bank -> scope.async { bank.id to holder.load(bank.id) } }.awaitAll().toMap()
         } finally {
             refreshing = false
         }
@@ -198,9 +186,9 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
     }
 
     // Loads the banks once they're unlocked, and again after switching between fake and real ones.
-    LaunchedEffect(state?.environment, FinanceLock.unlocked, state == null, state?.useServer, state?.moved, hasSession) {
+    LaunchedEffect(state?.environment, FinanceLock.unlocked, state == null, hasSession) {
         val saved = state ?: return@LaunchedEffect
-        if (saved.pending.isNotEmpty() || (FinanceLock.unlocked && (saved.banks.isNotEmpty() || saved.useServer || saved.moved.isNotEmpty()))) run { refresh() }
+        if (hasSession && (saved.pending.isNotEmpty() || open)) run { refresh() }
     }
 
     DisposableEffect(context) {
@@ -221,13 +209,10 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
         when (result) {
             is LinkSuccess -> {
                 // The user just signed in to a bank here, so don't ask again right away.
-                if (state?.banks?.isEmpty() == true) FinanceLock.unlock()
+                if (banks.isEmpty()) FinanceLock.unlock()
                 // Dropping this would waste a real link.
                 run(always = true) {
-                    if (bankId == null) {
-                        val holder = if (linkingOnServer) serverFor(state?.environment ?: PlaidEnvironment.SANDBOX) else plaid
-                        holder.finishLink(result.publicToken, result.metadata.institution?.name ?: "Bank")
-                    }
+                    if (bankId == null) serverFor(state?.environment ?: PlaidEnvironment.SANDBOX).finishLink(result.publicToken, result.metadata.institution?.name ?: "Bank")
                     refresh()
                 }
             }
@@ -237,15 +222,6 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
     }
     val unlockLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) FinanceLock.unlock()
-    }
-    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { file ->
-        val password = backupPassword
-        backupPassword = null
-        if (file != null) run {
-            if (password == null) throw ServiceException("The app restarted, so the backup wasn't written. Try again.")
-            state = saveBackup(context, store, file, password)
-            notice = "Backup saved. Keep the password somewhere safe, because the file can't be opened without it."
-        }
     }
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
         if (file != null) dialog = Dialog.OldPassword(file)
@@ -259,15 +235,13 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
 
     fun link(kind: LinkKind) {
         signingIn = null
-        val onServer = useServer()
-        val holder = if (onServer) serverFor(state?.environment ?: PlaidEnvironment.SANDBOX) else plaid
-        linkingOnServer = onServer
+        val holder = serverFor(state?.environment ?: PlaidEnvironment.SANDBOX)
         openPlaid { holder.startLink(kind) }
     }
 
-    fun mover(environment: PlaidEnvironment) = BankMove(serverFor(environment), plaid::finishPending, store::update)
+    fun mover(environment: PlaidEnvironment) = BankMove(serverFor(environment), store::update)
 
-    /** Sends the keys, banks and link count only when the user asks. */
+    /** Sends the old keys, banks and link count only when the user asks. */
     fun moveToServer(environment: PlaidEnvironment) = run {
         state = mover(environment).move()
         refresh()
@@ -289,19 +263,13 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
         }
     }
 
-    /** Sends the Sandbox keys to the server, only when the user asks. */
-    fun startUsingServer() {
-        val saved = state ?: return
-        if (!hasScreenLock(context)) {
-            problem = "Set a screen lock on this phone first. Finance uses it to protect your accounts."
-            return
+    /** The server checks the keys with Plaid and keeps them. The phone never saves them. */
+    fun saveKeys(clientId: String, secret: String, environment: PlaidEnvironment) = run {
+        serverFor(environment).saveKeys(clientId, secret)
+        state = store.update {
+            it.copy(serverKeys = it.serverKeys + environment, environment = if (environment == PlaidEnvironment.PRODUCTION) environment else it.environment)
         }
-        run {
-            server.saveKeys(saved)
-            // Finance is already open, so don't lock it because it now has something to protect.
-            FinanceLock.unlock()
-            state = store.update { it.copy(useServer = true) }
-        }
+        refresh()
     }
 
     fun unlock() {
@@ -311,7 +279,7 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
 
     PullToRefreshBox(
         isRefreshing = refreshing,
-        onRefresh = { if (open && banks.isNotEmpty()) run { refresh() } },
+        onRefresh = { if (open && hasSession) run { refresh() } },
         modifier = modifier.fillMaxSize()
     ) {
         Column(
@@ -335,6 +303,13 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                     onStartOver = { dialog = Dialog.ConfirmStartOver }
                 )
                 saved == null -> Unit
+                needsServer != null -> {
+                    Text("All your accounts in one place. The app can't move money.")
+                    Text(needsServer, color = MaterialTheme.colorScheme.error)
+                    if (PlaidEnvironment.entries.any(saved::hasPhoneCopy)) {
+                        Text("This phone still has banks from an older version of the app. Once you're signed in, you can move them to your server.")
+                    }
+                }
                 !open -> {
                     Text("Your accounts are locked.")
                     Button(onClick = ::unlock) { Text("Unlock") }
@@ -353,30 +328,18 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                                 BankCard(
                                     bank, data[bank.id], busy,
                                     onSignIn = {
-                                        openPlaid { holder(bank).startSignIn(bank.id).also { signingIn = bank.id } }
+                                        openPlaid { serverFor(bank.environment).startSignIn(bank.id).also { signingIn = bank.id } }
                                     },
                                     onRemove = { dialog = Dialog.ConfirmRemove(bank) }
                                 )
                             }
                         }
                     }
-                    // Above the buttons that link a bank, because it decides where the bank goes.
-                    if (saved.packageReady && saved.environment == PlaidEnvironment.SANDBOX && (hasSession || saved.useServer)) {
-                        ServerCard(
-                            saved.useServer, hasSession, busy,
-                            onChange = { on ->
-                                if (on) startUsingServer()
-                                else run { state = store.update { it.copy(useServer = false, moved = it.moved - PlaidEnvironment.SANDBOX) } }
-                            }
-                        )
-                    }
-                    if (hasSession || saved.environment in saved.moved) {
-                        MoveCard(
-                            saved, hasSession, busy,
-                            onMove = { dialog = Dialog.ConfirmMove(saved.environment) },
-                            onDelete = { dialog = Dialog.ConfirmDeleteCopy(saved.environment) }
-                        )
-                    }
+                    MoveCard(
+                        saved, busy,
+                        onMove = { dialog = Dialog.ConfirmMove(saved.environment) },
+                        onDelete = { dialog = Dialog.ConfirmDeleteCopy(saved.environment) }
+                    )
                     if (saved.packageReady && saved.hasKeys(saved.environment) && setupStep(saved) != SetupStep.SANDBOX) {
                         LinkCard(saved, busy, ::askToLink)
                     }
@@ -384,8 +347,13 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                         saved, busy,
                         SetupActions(
                             hasAccount = { run { state = store.update { it.copy(hasAccount = true) } } },
-                            saveKeys = { id, secret, environment -> run { state = plaid.saveKeys(id, secret, environment) } },
-                            checkPackage = { run { state = plaid.checkPackage() } },
+                            saveKeys = ::saveKeys,
+                            checkPackage = {
+                                run {
+                                    serverFor(saved.environment).startLink(LinkKind.BANK)
+                                    state = store.update { it.copy(packageReady = true) }
+                                }
+                            },
                             linkSandbox = { askToLink(LinkKind.BANK) },
                             skipSandbox = { run { state = store.update { it.copy(sandboxDone = true) } } }
                         )
@@ -395,7 +363,6 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                         OptionsCard(
                             saved, busy,
                             onSwitch = { environment -> run { state = store.update { it.copy(environment = environment) } } },
-                            onSaveBackup = { dialog = Dialog.NewPassword },
                             onOpenBackup = { openLauncher.launch(arrayOf("*/*")) },
                             onStartOver = { dialog = Dialog.ConfirmStartOver }
                         )
@@ -430,10 +397,9 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
             onConfirm = {
                 dialog = null
                 run {
-                    holder(shown.bank).remove(shown.bank.id)
+                    serverFor(shown.bank.environment).remove(shown.bank.id)
                     data = data - shown.bank.id
                     serverBanks = serverBanks.mapValues { (_, list) -> list.filter { it.id != shown.bank.id } }
-                    state = store.load()
                 }
             },
             onDismiss = { dialog = null }
@@ -444,8 +410,8 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
             ConfirmDialog(
                 title = if (real) "Move your banks to your server?" else "Move your fake banks to your server?",
                 text = movedThings(real, names).replaceFirstChar { it.uppercase() } +
-                    " go to your server, where they're encrypted. Nothing is linked again. Each bank is checked there before the server " +
-                    "takes over, and the phone keeps its copy until you delete it.",
+                    " go to your server, where they're encrypted. Nothing is linked again. Each bank is checked there first, " +
+                    "and the phone keeps its copy until you delete it.",
                 action = "Move",
                 onConfirm = {
                     dialog = null
@@ -454,58 +420,42 @@ fun FinanceScreen(hasSession: Boolean, modifier: Modifier = Modifier) {
                 onDismiss = { dialog = null }
             )
         }
-        is Dialog.ConfirmDeleteCopy -> {
-            val real = shown.environment == PlaidEnvironment.PRODUCTION
-            ConfirmDialog(
-                title = "Delete the phone's copy?",
-                text = "Each bank is checked on your server once more first. Then this phone deletes their tokens" +
-                    (if (real) " and your real Plaid secret" else "") + ". Your banks stay on your server." +
-                    if (real) " Any backup file you saved still holds the tokens, so keep it somewhere safe or delete it." else "",
-                action = "Delete",
-                onConfirm = {
-                    dialog = null
-                    deletePhoneCopy(shown.environment)
-                },
-                onDismiss = { dialog = null }
-            )
-        }
+        is Dialog.ConfirmDeleteCopy -> ConfirmDialog(
+            title = "Delete the phone's copy?",
+            text = "Each bank is checked on your server once more first. Then this phone deletes their tokens and your Plaid secret. " +
+                "Your banks stay on your server. Any backup file you saved still holds the tokens, so keep it somewhere safe or delete it.",
+            action = "Delete",
+            onConfirm = {
+                dialog = null
+                deletePhoneCopy(shown.environment)
+            },
+            onDismiss = { dialog = null }
+        )
         Dialog.ConfirmStartOver -> ConfirmDialog(
-            title = "Erase everything in Finance?",
-            text = "This deletes your Plaid keys and linked banks from this phone. Real links you've used stay used, " +
-                "and without a backup you'd have to link those banks again." +
-                if (state?.let { it.useServer || it.moved.isNotEmpty() } == true) " Banks on your server stay there." else "",
+            title = "Erase Finance on this phone?",
+            text = "This deletes what Finance keeps on this phone, including any banks from an older version that haven't moved to your server. " +
+                "Your keys and banks on your server stay there. Real links you've used stay used.",
             action = "Erase",
             onConfirm = {
                 dialog = null
                 run {
                     state = store.startOver()
                     data = emptyMap()
+                    serverBanks = emptyMap()
                     unreadable = false
                 }
             },
             onDismiss = { dialog = null }
         )
-        Dialog.NewPassword -> PasswordDialog(
-            title = "Choose a backup password",
-            text = "The backup holds the tokens for your linked banks, so use at least $MIN_BACKUP_PASSWORD characters. It leaves out your Plaid keys.",
-            confirmTwice = true,
-            onConfirm = {
-                dialog = null
-                backupPassword = it
-                saveLauncher.launch("chadhello-finance-backup.json")
-            },
-            onDismiss = { dialog = null }
-        )
         is Dialog.OldPassword -> PasswordDialog(
             title = "Enter the backup's password",
-            text = "Banks in the backup are added to the ones already here.",
-            confirmTwice = false,
+            text = "The banks in the backup go to your server, which checks each one with Plaid. Nothing is linked again.",
             onConfirm = { password ->
                 dialog = null
                 run {
-                    state = openBackup(context, store, shown.file, password)
-                    notice = "Backup restored."
-                    if (FinanceLock.unlocked) refresh()
+                    val restored = restoreBackup(context, shown.file, password, ::serverFor)
+                    notice = if (restored == 0) "That backup has no banks in it." else "Backup restored to your server."
+                    refresh()
                 }
             },
             onDismiss = { dialog = null }
@@ -529,23 +479,8 @@ private fun userMessage(problem: Exception): String = when (problem) {
     else -> "Something went wrong. Try again."
 }
 
-private suspend fun saveBackup(context: Context, store: FinanceStore, file: Uri, password: String): FinanceState {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) throw ServiceException("Backups need Android 8 or newer.")
-    val state = store.load()
-    withContext(Dispatchers.IO) {
-        val text = writeBackup(TokenBackup(state.banks, state.productionLinks), password)
-        try {
-            val stream = context.contentResolver.openOutputStream(file, "wt") ?: throw ServiceException("Couldn't write that file.")
-            stream.use { it.write(text.toByteArray()) }
-        } catch (_: java.io.IOException) {
-            throw ServiceException("Couldn't write that file.")
-        }
-    }
-    // A bank linked in the meantime isn't in the file.
-    return store.update { if (it.banks == state.banks) it.copy(backedUp = true) else it }
-}
-
-private suspend fun openBackup(context: Context, store: FinanceStore, file: Uri, password: String): FinanceState {
+/** Hands the banks in a backup file to the server. Returns how many there were. */
+private suspend fun restoreBackup(context: Context, file: Uri, password: String, serverFor: (PlaidEnvironment) -> ServerFinanceRepository): Int {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) throw ServiceException("Backups need Android 8 or newer.")
     val backup = withContext(Dispatchers.IO) {
         val bytes = try {
@@ -565,7 +500,7 @@ private suspend fun openBackup(context: Context, store: FinanceStore, file: Uri,
         if (bytes.size > MAX_BACKUP_BYTES) throw ServiceException("That isn't a ChadHello finance backup.")
         readBackup(String(bytes), password)
     }
-    return store.update { it.withBackup(backup) }
+    return restoreToServer(backup, serverFor)
 }
 
 @Composable
@@ -612,10 +547,9 @@ private fun BankCard(bank: ShownBank, data: BankData?, busy: Boolean, onSignIn: 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val total = data?.let { netWorth(it.accounts) }.orEmpty().map { (currency, amount) -> money(amount, currency) }.joinToString(" + ")
-            val place = if (bank.onServer) "on your server" else ""
             val count = data?.accounts?.size?.let { if (it == 1) "1 account" else "$it accounts" }.orEmpty()
             Column(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide accounts" else "Show accounts") { open = !open }) {
-                AmountRow("${bank.name} ${arrow(open)}", total, listOf(count, place).filter { it.isNotEmpty() }.joinToString(", "))
+                AmountRow("${bank.name} ${arrow(open)}", total, count)
             }
             if (data == null) Small("Not loaded yet. Pull down to refresh.")
             else {
@@ -682,47 +616,25 @@ private fun LinkCard(state: FinanceState, busy: Boolean, onLink: (LinkKind) -> U
     }
 }
 
-/** Chooses where new fake banks go. Says what turning it on sends, because that's when the keys leave the phone. */
+/** Offers to move what an older version kept on this phone to the server, then to delete the phone's copy. */
 @Composable
-private fun ServerCard(on: Boolean, hasSession: Boolean, busy: Boolean, onChange: (Boolean) -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(
-                Modifier.fillMaxWidth().toggleable(on, enabled = !busy, role = Role.Switch, onValueChange = onChange),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Link fake banks through my server", Modifier.weight(1f))
-                Switch(checked = on, onCheckedChange = null, enabled = !busy)
-            }
-            if (!on) Small("Sends your Sandbox keys to your server.")
-            else if (!hasSession) Text(SIGN_IN_AGAIN, color = MaterialTheme.colorScheme.error)
-        }
-    }
-}
-
-/** Offers to move the banks on screen to the server, then to delete the phone's copy once they've moved. */
-@Composable
-private fun MoveCard(state: FinanceState, hasSession: Boolean, busy: Boolean, onMove: () -> Unit, onDelete: () -> Unit) {
+private fun MoveCard(state: FinanceState, busy: Boolean, onMove: () -> Unit, onDelete: () -> Unit) {
     val environment = state.environment
     val real = environment == PlaidEnvironment.PRODUCTION
-    val onPhone = state.phoneBanks(environment).isNotEmpty() || (real && state.productionSecret.isNotEmpty())
-    when {
-        environment !in state.moved -> if (onPhone && hasSession) {
-            SectionCard(if (real) "Move your banks to your server" else "Move your fake banks to your server") {
-                Small(
-                    if (real) "Sends your real Plaid keys, these banks and your count of real links to your server. Nothing is linked again."
-                    else "Sends your Sandbox keys and these fake banks to your server."
-                )
-                Button(enabled = !busy, onClick = onMove) { Text("Move to server") }
-            }
-        }
-        !hasSession -> Text(SIGN_IN_AGAIN, color = MaterialTheme.colorScheme.error)
-        onPhone -> SectionCard("This phone still has a copy") {
+    if (!state.hasPhoneCopy(environment)) return
+    if (environment !in state.moved) {
+        SectionCard(if (real) "Move your banks to your server" else "Move your fake banks to your server") {
             Small(
-                if (real) "Your banks are on your server now. This phone still holds their tokens and your real Plaid secret."
-                else "Your fake banks are on your server now. This phone still holds their tokens."
+                "Finance now uses only your server. This phone still has " +
+                    (if (real) "your real Plaid keys and these banks" else "your Sandbox keys and these fake banks") +
+                    " from an older version of the app. Moving them links nothing again."
             )
+            state.phoneBanks(environment).forEach { Text(it.name) }
+            Button(enabled = !busy, onClick = onMove) { Text("Move to server") }
+        }
+    } else {
+        SectionCard("This phone still has a copy") {
+            Small("Your banks are on your server now. This phone still holds their tokens and your Plaid secret.")
             Button(enabled = !busy, onClick = onDelete) { Text("Delete the phone's copy") }
         }
     }
@@ -733,34 +645,26 @@ private fun OptionsCard(
     state: FinanceState,
     busy: Boolean,
     onSwitch: (PlaidEnvironment) -> Unit,
-    onSaveBackup: () -> Unit,
     onOpenBackup: () -> Unit,
     onStartOver: () -> Unit
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
-    SectionCard("Backup and options ${arrow(open)}", onTitle = { open = !open }) {
-        if (!state.backedUp) {
-            Text(
-                "Your real banks aren't backed up. Without a backup, linking them again uses up more links.",
-                color = MaterialTheme.colorScheme.error
-            )
-        }
+    SectionCard("Options ${arrow(open)}", onTitle = { open = !open }) {
         if (!open) return@SectionCard
-        if (state.banks.isNotEmpty()) TextButton(enabled = !busy, onClick = onSaveBackup) { Text("Save a backup") }
-        TextButton(enabled = !busy, onClick = onOpenBackup) { Text("Restore a backup") }
+        TextButton(enabled = !busy, onClick = onOpenBackup) { Text("Restore an old backup") }
         PlaidEnvironment.entries.filter { it != state.environment && state.hasKeys(it) }.forEach {
             TextButton(enabled = !busy, onClick = { onSwitch(it) }) {
                 Text(if (it == PlaidEnvironment.SANDBOX) "Switch to fake banks" else "Switch to real banks")
             }
         }
-        TextButton(enabled = !busy, onClick = onStartOver) { Text("Erase and start over") }
+        TextButton(enabled = !busy, onClick = onStartOver) { Text("Erase Finance on this phone") }
     }
 }
 
 @Composable
 private fun UnreadableCard(onRetry: () -> Unit, onStartOver: () -> Unit) {
     SectionCard("Can't read your saved accounts") {
-        Text("Android couldn't unlock what Finance saved. Nothing has been deleted. Try again, or restart the phone. If that doesn't help, start over and restore a backup.")
+        Text("Android couldn't unlock what Finance saved on this phone. Nothing has been deleted, and your banks on your server are safe. Try again, or restart the phone. If that doesn't help, erase Finance on this phone.")
         Button(onClick = onRetry) { Text("Try again") }
         TextButton(onClick = onStartOver) { Text("Erase and start over") }
     }
@@ -776,10 +680,8 @@ private fun ConfirmDialog(title: String, text: String, action: String, onConfirm
 )
 
 @Composable
-private fun PasswordDialog(title: String, text: String, confirmTwice: Boolean, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+private fun PasswordDialog(title: String, text: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var password by remember { mutableStateOf("") }
-    var again by remember { mutableStateOf("") }
-    val ready = if (confirmTwice) password.length >= MIN_BACKUP_PASSWORD && password == again else password.isNotEmpty()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -787,10 +689,9 @@ private fun PasswordDialog(title: String, text: String, confirmTwice: Boolean, o
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(text)
                 PasswordField("Password", password) { password = it }
-                if (confirmTwice) PasswordField("Password again", again) { again = it }
             }
         },
-        confirmButton = { TextButton(enabled = ready, onClick = { onConfirm(password) }) { Text("Continue") } },
+        confirmButton = { TextButton(enabled = password.isNotEmpty(), onClick = { onConfirm(password) }) { Text("Continue") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

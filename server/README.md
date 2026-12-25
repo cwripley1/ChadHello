@@ -1,13 +1,13 @@
 # Server
 
-A small Cloudflare Worker that checks Google sign-ins, remembers who is signed in, talks to Plaid for the Finance tab, and can name plants with Pl@ntNet and Claude for Botany. It's online at `https://chadhello.cwripley1.workers.dev`. The app uses it for signing in, for fake banks if someone turns that on, for real banks once someone moves them here, and for Botany once someone moves their keys here.
+A small Cloudflare Worker that checks Google sign-ins, remembers who is signed in, talks to Plaid for the Finance tab, and can name plants with Pl@ntNet and Claude for Botany. It's online at `https://chadhello.cwripley1.workers.dev`. The app uses it for signing in, and for everything in Finance and Botany, with each person's own keys.
 
 ## How signing in works
 
 1. The app asks for a one-time code: `POST /auth/nonce`.
 2. Google puts that code inside a signed ID token.
 3. The app sends the token to `POST /auth/google`.
-4. The server checks the token, the code and the allowed list, then returns a session token that lasts 30 days.
+4. The server checks the token and the code, and that there's room for the account (see [Who can sign in](#who-can-sign-in)), then returns a session token that lasts 30 days.
 
 ## Endpoints
 
@@ -34,7 +34,7 @@ A small Cloudflare Worker that checks Google sign-ins, remembers who is signed i
 | `POST /botany/claude/identify` | Asks Claude which plant the photos show, with your key |
 | `POST /botany/claude/pick` | Asks Claude which of Pl@ntNet's choices the photos show |
 
-`DELETE /me` and everything under `/plaid/` and `/botany/` need a session. The Plaid and Botany ones also need you to still be on the allowed list. Test (Sandbox) and real (Production) banks each use their own keys, and a token's own prefix says which it is.
+`DELETE /me` and everything under `/plaid/` and `/botany/` need a session. Test (Sandbox) and real (Production) banks each use their own keys, and a token's own prefix says which it is.
 
 ## Banks
 
@@ -46,12 +46,12 @@ A small Cloudflare Worker that checks Google sign-ins, remembers who is signed i
 
 ## Plants
 
-The app doesn't use these yet. Until it does, it still calls Pl@ntNet and Claude itself with keys kept on the phone.
+The app calls Pl@ntNet and Claude only through these, with each person's own keys.
 
 - **Photos come as multipart form data,** so they aren't encoded twice: 1 to 5 JPEGs named `images`, each up to 3.5 MB, and an optional `place` hint for Claude. A request must say its size and be 12 MB at most.
 - **A pick sends Pl@ntNet's choices** as `choice` fields, in order, with up to 2 reference photos each as `reference1`, `reference2` and so on. It answers with `choice` counting from 1, or 0 if none fits.
 - **Pl@ntNet's answer is trimmed** to what the app shows: up to 3 choices, each with its names, score and Pl@ntNet's own reference photos.
-- **The prompts and model match the app's,** so the answers don't change when it moves to the server.
+- **The prompts and model live here.** Don't tell Claude Pl@ntNet's scores, so that it judges the photos, and never name a real plant in a prompt, even as an example. Haiku 5.5 rejects `temperature`, `top_p` and `top_k`, and `max_tokens` includes its thinking. Pl@ntNet's key goes in its web address, so never log that address. Keep the model's name the same as `CLAUDE_MODEL` in the app, which names it in the PDF report.
 - **Errors say which service and its status,** like `{"error": "service_error", "service": "claude", "status": 429}`, so the app can show its usual message. A status of 0 means it couldn't be reached or gave no usable answer, and `no_key` means the key isn't saved here.
 - **Don't store photos or answers.** They pass through to the phone.
 
@@ -94,7 +94,13 @@ TEST_PLAID_SECRET=
 
 ## Who can sign in
 
-Only the Google account IDs in the `ALLOWED_SUBS` Worker secret, separated by commas. If it's missing, nobody can. This doesn't affect signing in to the app itself.
+Up to 5 Google accounts, each with its own keys, banks and Botany keys. Nobody can see or use anyone else's.
+
+- **Any genuine Google account gets in while there's room.** The limit is `MAX_USERS` in `wrangler.jsonc`. It's a guardrail so strangers can't pile in, not a list to keep up.
+- **Once it's full, a new account is refused** with 403 `server_full`. Accounts already saved always get back in.
+- **Accounts in the `ALLOWED_SUBS` Worker secret always get in,** even when it's full, so the owner can't be locked out. Separate them with commas. They count toward the limit.
+- **To free a place,** the person deletes their data with `DELETE /me`, or the owner deletes their row in the Cloudflare dashboard's D1 console: `DELETE FROM users WHERE sub = '<their sub>';`. That deletes their keys, banks and sessions with it, and locks them out at once. It doesn't end Plaid's access to their banks, so ask them to remove their banks first.
+- This doesn't affect signing in to the app itself.
 
 ## Encryption key
 
@@ -117,6 +123,7 @@ $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create
 - Pl@ntNet takes its key in the address, so never log an address or an error that could hold one.
 - Store only the hash of a session token.
 - Store only Google's account ID (`sub`) for a person, never a name or email.
+- Every query on a person's data is tied to their `sub`, and their keys and tokens are encrypted with it, so a row copied to someone else can't be decrypted.
 - Never log a token, or an error message that could hold one.
 
 ## Deployment

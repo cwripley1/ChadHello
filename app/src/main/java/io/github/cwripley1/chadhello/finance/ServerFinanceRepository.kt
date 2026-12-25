@@ -20,7 +20,7 @@ class ServerBanks(val banks: List<ServerBank>, val unfinished: List<String>, val
 const val SIGN_IN_AGAIN = "Your server needs you to sign in again. On the Homes tab, sign out if you're signed in, then sign in with Google."
 
 /**
- * Asks this app's own server to call Plaid, so bank tokens never reach the phone. Each one handles one [environment]:
+ * Asks this app's own server to call Plaid, so keys and bank tokens never reach the phone. Each one handles one [environment]:
  * fake or real banks. [token] gives the server session, or null without one. [update] changes what [FinanceStore] holds.
  */
 class ServerFinanceRepository(
@@ -31,10 +31,15 @@ class ServerFinanceRepository(
     val environment: PlaidEnvironment = PlaidEnvironment.SANDBOX
 ) : FinanceRepository {
 
-    /** Throws if Plaid doesn't accept the keys. Only ever sends the ones for [environment]. */
-    suspend fun saveKeys(state: FinanceState) {
-        val keys = JSONObject().put("environment", environment.serverName).put("clientId", state.clientId).put("secret", state.secret(environment))
+    /** The server checks the keys with Plaid, then saves them. Throws if Plaid doesn't accept them. */
+    suspend fun saveKeys(clientId: String, secret: String) {
+        val keys = JSONObject().put("environment", environment.serverName).put("clientId", clientId).put("secret", secret)
         ask("PUT", "/plaid/keys", keys)
+    }
+
+    /** The kinds of bank the server has Plaid keys for. */
+    suspend fun savedKeys(): Set<PlaidEnvironment> = read(ask("GET", "/plaid/keys")) {
+        PlaidEnvironment.entries.filter { optBoolean(it.serverName) }.toSet()
     }
 
     override suspend fun startLink(kind: LinkKind): String {
@@ -152,8 +157,8 @@ class ServerFinanceRepository(
         "plaid_error" -> plaidProblem(errorIn(reply, "code"))
         "invalid_keys" -> plaidProblem("INVALID_API_KEYS")
         "no_keys" -> ServiceException(
-            if (environment == PlaidEnvironment.SANDBOX) "Your server doesn't have your Plaid test keys. Turn the server switch off and on again."
-            else "Your server doesn't have your real Plaid keys. Press Move to server again."
+            if (environment == PlaidEnvironment.SANDBOX) "Your server doesn't have your Plaid test keys. Add them again in Finance's setup."
+            else "Your server doesn't have your real Plaid keys. Add your Production secret again in Finance's setup."
         )
         "no_such_bank" -> ServiceException("That bank isn't linked anymore.")
         else -> ServiceException(if (status == 401) SIGN_IN_AGAIN else TROUBLE)

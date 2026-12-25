@@ -94,7 +94,7 @@ class AccountStore(context: Context) {
             System.currentTimeMillis() / 1000
         )
 
-    /** Whether the server should accept this phone. It can still refuse, for example if the account was taken off its list. */
+    /** Whether the server should accept this phone. It can still refuse, for example if the account was deleted there. */
     val hasSession: Boolean get() = preferences.contains("session") && !sessionExpired
 
     /** The server session's token, or null if there isn't one. Never show or log it. */
@@ -107,10 +107,13 @@ class AccountStore(context: Context) {
         val session = account.session
         // If this phone can't encrypt it, go without a session rather than save it in the open.
         val encrypted = session?.let { runCatching { cipher.encrypt(it.token) }.getOrNull() }
-        preferences.edit().clear().putString("name", account.name).apply {
+        preferences.edit().clear().putString("name", account.name).putBoolean("server_full", account.serverFull).apply {
             if (session != null && encrypted != null) putString("session", encrypted).putLong("session_expires", session.expiresAt)
         }.apply()
     }
+
+    /** The server refused this account at the last sign-in because it was full. */
+    val serverFull: Boolean get() = preferences.getBoolean("server_full", false)
 
     val skipped: Boolean get() = preferences.getBoolean("skipped", false)
 

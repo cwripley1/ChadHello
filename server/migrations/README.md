@@ -4,7 +4,7 @@ The server uses one Cloudflare D1 (SQLite) database, named `chadhello`.
 
 | Table | Holds |
 |---|---|
-| `users` | Google account IDs, and when each was added |
+| `users` | Google account IDs, and when each was added. The server keeps at most `MAX_USERS` |
 | `sessions` | A hash of each session token, whose it is and when it ends |
 | `nonces` | One-time sign-in codes that haven't been used yet |
 | `plaid_keys` | Each person's Plaid keys, encrypted. One row each for test and real banks |

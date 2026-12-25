@@ -5,7 +5,7 @@ import { verifyGoogleToken } from "./google";
 import { MAX_BODY, readBody, Refusal, refuse, reply } from "./http";
 import { PlaidError } from "./plaid";
 import { plaidRoute } from "./plaid-routes";
-import { createNonce, createSession, deleteUser, endSession, sessionUser, useNonce } from "./sessions";
+import { admitUser, createNonce, createSession, deleteUser, endSession, sessionUser, useNonce } from "./sessions";
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
@@ -31,11 +31,11 @@ export default {
 async function route(request: Request, env: ServerEnv, ctx: ExecutionContext): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (path.startsWith("/plaid/")) {
-    const sub = await allowedUser(request, env);
+    const sub = await signedInUser(request, env);
     return sub ? plaidRoute(request, env, ctx, sub) : refuse(401, "signed_out");
   }
   if (path.startsWith("/botany/")) {
-    const sub = await allowedUser(request, env);
+    const sub = await signedInUser(request, env);
     return sub ? botanyRoute(request, env, sub) : refuse(401, "signed_out");
   }
   switch (`${request.method} ${path}`) {
@@ -59,8 +59,7 @@ async function route(request: Request, env: ServerEnv, ctx: ExecutionContext): P
     }
 
     case "DELETE /me": {
-      const token = bearer(request);
-      const sub = token && (await sessionUser(env.DB, token));
+      const sub = await signedInUser(request, env);
       if (!sub) return refuse(401, "signed_out");
       await deleteUser(env.DB, sub);
       return reply({ ok: true });
@@ -76,19 +75,25 @@ async function signIn(request: Request, env: ServerEnv): Promise<Response> {
   if (!idToken) return refuse(400, "bad_request");
   const account = await verifyGoogleToken(idToken, env.GOOGLE_CLIENT_ID);
   if (!account || !(await useNonce(env.DB, account.nonce))) return refuse(401, "invalid_token");
-  if (!allowed(account.sub, env)) return refuse(403, "not_allowed");
+  if (!(await admitUser(env.DB, account.sub, alwaysAllowed(account.sub, env), maxUsers(env)))) return refuse(403, "server_full");
   return reply(await createSession(env.DB, account.sub));
 }
 
-function allowed(sub: string, env: ServerEnv): boolean {
+/** Accounts in ALLOWED_SUBS get in even when the server is full, so its owner is never locked out. */
+function alwaysAllowed(sub: string, env: ServerEnv): boolean {
   return (env.ALLOWED_SUBS ?? "").split(",").some((entry) => entry.trim() === sub);
 }
 
-/** Who is signed in, if they're still on the allowed list. Taking someone off it locks them out at once. */
-async function allowedUser(request: Request, env: ServerEnv): Promise<string | null> {
+/** How many accounts the server keeps. A guardrail against strangers piling in, set in wrangler.jsonc. */
+function maxUsers(env: ServerEnv): number {
+  const max = Number(env.MAX_USERS);
+  return Number.isInteger(max) && max >= 0 ? max : 5;
+}
+
+/** Who is signed in. Deleting someone's account ends their sessions with it, so it locks them out at once. */
+async function signedInUser(request: Request, env: ServerEnv): Promise<string | null> {
   const token = bearer(request);
-  const sub = token && (await sessionUser(env.DB, token));
-  return sub && allowed(sub, env) ? sub : null;
+  return token ? sessionUser(env.DB, token) : null;
 }
 
 async function readIdToken(request: Request): Promise<string | null> {
