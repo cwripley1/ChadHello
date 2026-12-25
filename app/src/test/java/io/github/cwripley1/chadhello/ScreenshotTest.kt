@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -188,6 +189,19 @@ class ScreenshotTest {
         capture("botany_result", dark)
     }
 
+    private fun botanyPhotosTaken(dark: Boolean) {
+        theme(dark)
+        FakeServerReplies.plantNetOnly(server)
+        signedInWithSession("Test User")
+        compose.openApp(server = server, photos = listOf(samplePlantPhoto()))
+        tab("Botany").performClick()
+        compose.waitForText("Take a photo").performClick()
+        compose.waitForText("Take another").performClick()
+        compose.waitForText("2 of 5 photos taken")
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Taken photo 2").fetchSemanticsNodes().isNotEmpty() }
+        capture("botany_photos_taken", dark)
+    }
+
     private fun botanySignedOut(dark: Boolean) {
         theme(dark)
         compose.openApp(server = server)
@@ -286,6 +300,8 @@ class ScreenshotTest {
     @Test fun botanyAddingKeysDark() = botanyAddingKeys(dark = true)
     @Test fun botanyResultLight() = botanyResult(dark = false)
     @Test fun botanyResultDark() = botanyResult(dark = true)
+    @Test fun botanyPhotosTakenLight() = botanyPhotosTaken(dark = false)
+    @Test fun botanyPhotosTakenDark() = botanyPhotosTaken(dark = true)
     @Test fun botanySignedOutLight() = botanySignedOut(dark = false)
     @Test fun botanySignedOutDark() = botanySignedOut(dark = true)
     @Test fun settingsConnectionsLight() = settingsConnections(dark = false)

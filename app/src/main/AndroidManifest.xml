@@ -36,7 +36,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <!-- Lets another app read a plant report the user shares with it. -->
+        <!-- Lets another app read a plant report the user shares with it, and lets the camera app save a photo for Botany. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
