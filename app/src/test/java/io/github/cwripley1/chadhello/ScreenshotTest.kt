@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -145,6 +146,7 @@ class ScreenshotTest {
         capture("settings_connections", dark)
     }
 
+    @OptIn(ExperimentalRoborazziApi::class)
     private fun addSheet(dark: Boolean) {
         theme(dark)
         FakeServerReplies.nothingSetUp(server)

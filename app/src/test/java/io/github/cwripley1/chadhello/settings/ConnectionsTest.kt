@@ -71,7 +71,7 @@ class ConnectionsTest {
         compose.waitForText("Fake test bank")
         compose.onAllNodesWithText("Remove")[0].performClick()
         compose.waitForText("Remove ${FakeServerReplies.BANK_NAME}?").assertIsDisplayed()
-        compose.onNodeWithText("Cancel").performClick()
+        // The test ends with the dialog open: closing it as the test ends can race Robolectric's window teardown.
     }
 
     @Test
