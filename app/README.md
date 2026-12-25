@@ -135,3 +135,16 @@ Screen tests open the app's real screens on the computer, tap through them and c
 - `src/test/resources/robolectric.properties` sets a phone-sized screen and the Android version the tests run on. Raise it once Robolectric supports the app's `targetSdk`.
 
 What still needs a phone: real Google sign-in, real banks and outside services, the camera, real location, and updating over an older version.
+
+## Screenshot tests
+
+`ScreenshotTest` takes a picture of each screen, light and dark, with Roborazzi, and keeps them in `src/test/screenshots/`. The pull request check runs `verifyRoborazziDebug`, which runs every unit and screen test and fails if a screen no longer matches its picture. The failed check then uploads `screenshot-differences`, with each new picture beside the old one.
+
+- **After an intended UI change,** re-record the pictures and commit them with the change, so the pull request's Files tab shows the before and after. Re-record only when the screen was meant to change.
+
+  ```
+  ./gradlew recordRoborazziDebug
+  ```
+
+- **Add a picture** by adding a test to `ScreenshotTest` that opens the screen with `openApp()` and calls `capture()`, then re-record.
+- Pictures need `@GraphicsMode(NATIVE)`, the fixed colors that `openApp` sets, and the screen size in `robolectric.properties`, so they come out the same on every computer. Differences under 0.1% of pixels are ignored.

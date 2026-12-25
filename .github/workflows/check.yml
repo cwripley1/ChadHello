@@ -46,5 +46,16 @@ jobs:
           java-version: 25
           cache: gradle
 
+      # Runs the unit and screen tests, and fails if a screen no longer matches its picture in
+      # app/src/test/screenshots (app/README.md#screenshot-tests).
       - name: Test and build
-        run: ./gradlew testDebugUnitTest assembleRelease
+        run: ./gradlew verifyRoborazziDebug assembleRelease
+
+      # Shows what changed: each new picture beside the old one, with the differences marked.
+      - name: Upload screenshot differences
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: screenshot-differences
+          path: app/build/outputs/roborazzi/
+          if-no-files-found: ignore
