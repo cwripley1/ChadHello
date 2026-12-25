@@ -8,6 +8,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.IconButton
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
@@ -82,7 +86,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val MISSING_BANK_PAGE = "https://dashboard.plaid.com/activity/status/oauth-institutions"
-private const val FEW_TRANSACTIONS = 5
 private const val MAX_BACKUP_BYTES = 1_000_000
 
 private sealed interface Dialog {
@@ -127,6 +130,8 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
     var signingIn by rememberSaveable { mutableStateOf<String?>(null) }
     // The Plaid setup steps, opened from the plus sheet while keys are missing.
     var setupOpen by rememberSaveable { mutableStateOf(false) }
+    // The account whose own screen is open, by its id.
+    var shownAccount by rememberSaveable { mutableStateOf<String?>(null) }
     val hub = LocalAppHub.current
     val uriHandler = LocalUriHandler.current
 
@@ -317,6 +322,10 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             notice?.let { Text(it) }
             val saved = state
+            // The open account, with its bank and what the bank loaded. Null when none is open, or it's gone.
+            val opened = shownAccount?.let { id ->
+                banks.firstNotNullOfOrNull { bank -> data[bank.id]?.let { found -> found.accounts.find { it.id == id }?.let { Triple(bank, found, it) } } }
+            }
             when {
                 unreadable -> UnreadableCard(
                     onRetry = {
@@ -359,6 +368,10 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
                         )
                     )
                 }
+                opened != null -> {
+                    val (bank, found, account) = opened
+                    AccountScreen(bank.name, account, found, onBack = { shownAccount = null })
+                }
                 else -> {
                     if (banks.isEmpty()) {
                         Text("All your accounts in one place. The app can't move money.")
@@ -375,7 +388,8 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
                                     bank, data[bank.id], busy,
                                     onSignIn = {
                                         openPlaid { serverFor(bank.environment).startSignIn(bank.id).also { signingIn = bank.id } }
-                                    }
+                                    },
+                                    onOpen = { shownAccount = it }
                                 )
                             }
                         }
@@ -385,7 +399,6 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
                         onMove = { dialog = Dialog.ConfirmMove(saved.environment) },
                         onDelete = { dialog = Dialog.ConfirmDeleteCopy(saved.environment) }
                     )
-                    if (banks.isNotEmpty()) TransactionsCard(banks.mapNotNull { data[it.id] })
                     if (setupStep(saved) != SetupStep.ACCOUNT) SettingsContent(SettingsPart.FINANCE) {
                         FinanceOptions(
                             saved, busy,
@@ -398,7 +411,7 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
                 }
             }
         }
-        if (state != null && !unreadable && needsServer == null && open && banks.isNotEmpty() && !(setupOpen && state?.let(::setupStep) != SetupStep.DONE)) {
+        if (state != null && !unreadable && needsServer == null && open && banks.isNotEmpty() && shownAccount == null && !(setupOpen && state?.let(::setupStep) != SetupStep.DONE)) {
             ExtendedFloatingActionButton(
                 onClick = { hub.adding = true },
                 icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
@@ -611,7 +624,7 @@ private fun signed(amount: Double, currency: String) = if (amount < 0) "−" + m
 
 /** One bank with its net total, until it's tapped. Then each account, with its own net total. Anything that needs the user shows either way. */
 @Composable
-private fun BankCard(bank: ShownBank, data: BankData?, busy: Boolean, onSignIn: () -> Unit) {
+private fun BankCard(bank: ShownBank, data: BankData?, busy: Boolean, onSignIn: () -> Unit, onOpen: (String) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val colors = CardDefaults.cardColors(
         containerColor = if (open) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow
@@ -648,15 +661,7 @@ private fun BankCard(bank: ShownBank, data: BankData?, busy: Boolean, onSignIn: 
         if (open && data != null) {
             data.accounts.forEach { account ->
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                AccountRow(account)
-            }
-            val holdings = data.holdings
-            if (holdings.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Holdings", style = MaterialTheme.typography.labelLarge)
-                    holdings.forEach { HoldingRow(it) }
-                }
+                AccountRow(account) { onOpen(account.id) }
             }
         }
     }
@@ -672,8 +677,11 @@ private fun Badge(name: String) = Surface(Modifier.size(40.dp), shape = CircleSh
 
 /** One account in an opened bank: its name and kind, and its net total. Owed amounts are minus, in gray. */
 @Composable
-private fun AccountRow(account: Account) {
-    Row(Modifier.fillMaxWidth().padding(start = 68.dp, end = 16.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun AccountRow(account: Account, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Open account", onClick = onClick).padding(start = 68.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Column(Modifier.weight(1f)) {
             Text(account.name + if (account.mask.isEmpty()) "" else " ••${account.mask}")
             Small(account.kind + if (account.isDebt) " · owed" else "")
@@ -683,33 +691,71 @@ private fun AccountRow(account: Account) {
             net?.let { signed(it, account.currency) } ?: "No balance",
             color = if (account.isDebt) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
         )
+        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
+/**
+ * One account's own screen: its balance, then its holdings and its activity. An account with no holdings opens on
+ * its activity, with no tabs.
+ */
 @Composable
-private fun HoldingRow(holding: Holding) {
-    val quantity = NumberFormat.getNumberInstance(Locale.US).apply { maximumFractionDigits = 4 }.format(holding.quantity)
-    val cost = holding.costBasis?.let { ", cost ${money(it, holding.currency)}" }.orEmpty()
-    AmountRow(
-        if (holding.ticker.isEmpty()) holding.name else "${holding.ticker}: ${holding.name}",
-        holding.value?.let { money(it, holding.currency) } ?: "No price",
-        "$quantity held$cost"
-    )
+private fun AccountScreen(bankName: String, account: Account, data: BankData, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val holdings = data.holdings.filter { it.accountId == account.id }
+    val transactions = data.transactions.filter { it.accountId == account.id }.sortedByDescending { it.date }
+    var tab by rememberSaveable(account.id) { mutableStateOf(0) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back to banks") }
+        Text(account.name + if (account.mask.isEmpty()) "" else " ••${account.mask}", style = MaterialTheme.typography.titleLarge)
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        Small("$bankName · ${account.kind}" + if (account.isDebt) " · owed" else "")
+        Text(account.net?.let { signed(it, account.currency) } ?: "No balance", style = MaterialTheme.typography.displaySmall)
+        val gain = holdings.mapNotNull { it.gain }.takeIf { it.size == holdings.size && it.isNotEmpty() }?.sum()
+        if (gain != null) Text(
+            signed(gain, account.currency).let { if (gain > 0) "+$it" else it } + " over what you paid",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (gain < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+        )
+    }
+    if (holdings.isNotEmpty()) {
+        TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Holdings") })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Activity") })
+        }
+    }
+    if (holdings.isNotEmpty() && tab == 0) holdings.forEach { HoldingCard(it) }
+    else if (transactions.isEmpty()) Small("No activity in the last $TRANSACTION_DAYS days.")
+    else Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Small("Last $TRANSACTION_DAYS days")
+            transactions.forEach { AmountRow(it.name, signedMoney(it), it.date + if (it.pending) ", pending" else "") }
+        }
+    }
 }
 
+/** One holding: ticker, name and quantity, its value, and its gain over cost where Plaid gave the cost. */
 @Composable
-private fun TransactionsCard(data: List<BankData>) {
-    var showAll by remember { mutableStateOf(false) }
-    val transactions = data.flatMap { it.transactions }.sortedByDescending { it.date }
-    if (transactions.isEmpty()) return
-    val accounts = data.flatMap { it.accounts }.associateBy { it.id }
-    SectionCard("Last $TRANSACTION_DAYS days") {
-        (if (showAll) transactions else transactions.take(FEW_TRANSACTIONS)).forEach {
-            val account = accounts[it.accountId]?.name?.let { name -> ", $name" }.orEmpty()
-            AmountRow(it.name, signedMoney(it), it.date + account + if (it.pending) ", pending" else "")
-        }
-        if (!showAll && transactions.size > FEW_TRANSACTIONS) {
-            TextButton(onClick = { showAll = true }) { Text("Show all ${transactions.size}") }
+private fun HoldingCard(holding: Holding) {
+    val quantity = NumberFormat.getNumberInstance(Locale.US).apply { maximumFractionDigits = 4 }.format(holding.quantity)
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Badge(holding.ticker.ifEmpty { holding.name })
+            Column(Modifier.weight(1f)) {
+                Text(holding.ticker.ifEmpty { holding.name }, style = MaterialTheme.typography.titleMedium)
+                Small((if (holding.ticker.isEmpty()) "" else holding.name + " · ") + "$quantity held")
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(holding.value?.let { money(it, holding.currency) } ?: "No price", style = MaterialTheme.typography.titleMedium)
+                holding.gain?.let { gain ->
+                    Text(
+                        signed(gain, holding.currency).let { if (gain > 0) "+$it" else it },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (gain < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
         }
     }
 }

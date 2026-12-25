@@ -124,6 +124,20 @@ class ScreenshotTest {
         capture("finance_open", dark)
     }
 
+    private fun account(dark: Boolean, name: String, shows: String, picture: String) {
+        theme(dark)
+        FakeServerReplies.bankWithInvestments(server)
+        FinanceLock.unlock()
+        signedInWithSession("Test User")
+        compose.openApp(server = server)
+        tab("Finance").performClick()
+        compose.waitForText("3 accounts")
+        compose.onNodeWithText(FakeServerReplies.BANK_NAME).performClick()
+        compose.waitForText(name).performClick()
+        compose.waitForText(shows)
+        capture(picture, dark)
+    }
+
     private fun financeEmpty(dark: Boolean) {
         theme(dark)
         FakeServerReplies.nothingSetUp(server)
@@ -225,6 +239,10 @@ class ScreenshotTest {
     @Test fun financeDark() = finance(dark = true)
     @Test fun financeOpenLight() = financeOpen(dark = false)
     @Test fun financeOpenDark() = financeOpen(dark = true)
+    @Test fun accountHoldingsLight() = account(dark = false, "IRA ••4444", "VTI", "account_holdings")
+    @Test fun accountHoldingsDark() = account(dark = true, "IRA ••4444", "VTI", "account_holdings")
+    @Test fun accountActivityLight() = account(dark = false, "Checking ••0000", "Coffee", "account_activity")
+    @Test fun accountActivityDark() = account(dark = true, "Checking ••0000", "Coffee", "account_activity")
     @Test fun financeEmptyLight() = financeEmpty(dark = false)
     @Test fun financeEmptyDark() = financeEmpty(dark = true)
     @Test fun financeLockedLight() = financeLocked(dark = false)

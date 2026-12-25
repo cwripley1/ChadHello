@@ -91,7 +91,7 @@ Up to 5 photos of one plant go to two services. Pl@ntNet (`PlantNet.kt`) gives i
 
 Shows bank, card and investment accounts through Plaid, with each user's own keys. `ServerFinanceRepository` asks the [server](../server/README.md), which keeps the keys and bank tokens and calls Plaid. The phone never keeps either. Without a server session, Finance shows why and nothing else.
 
-The tab shows net worth, then one card per bank with its net total: what you have there minus what's owed on its cards and loans (`Account.net`). Tapping a bank shows each account with its own net total, owed ones as minus amounts in gray. The plus button opens the plus sheet.
+The tab shows net worth, then one card per bank with its net total: what you have there minus what's owed on its cards and loans (`Account.net`). Tapping a bank shows each account with its own net total, owed ones as minus amounts in gray, and tapping an account opens its own screen with its holdings (matched by `Holding.accountId`) and its last 30 days of activity. The plus button opens the plus sheet.
 
 - **Keys go straight to the server.** Setup sends them with `PUT /plaid/keys`, and the server checks them with Plaid first. `serverKeys` in `FinanceState` remembers which kinds the server has.
 - **Keep Plaid calls behind the `FinanceRepository` interface.** It never hands out tokens, so the screen doesn't see one.
