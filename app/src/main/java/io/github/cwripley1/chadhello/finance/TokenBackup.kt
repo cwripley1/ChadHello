@@ -13,17 +13,26 @@ import javax.crypto.spec.SecretKeySpec
 import org.json.JSONException
 import org.json.JSONObject
 
-const val MIN_BACKUP_PASSWORD = 12
-
 private const val FORMAT = "chadhello-finance"
 private const val ITERATIONS = 600_000
 private const val MAX_ITERATIONS = 5_000_000 // Keeps a damaged file from freezing the app.
 private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
-/** The linked banks and how many real links are used. Leaves out the Plaid keys, which the tokens are useless without. */
+/**
+ * A backup file from an older version of the app: the linked banks and how many real links were used. It leaves out
+ * the Plaid keys, which the tokens are useless without. The app no longer writes these, because the server holds the
+ * tokens, but it can still restore one to the server.
+ */
 data class TokenBackup(val banks: List<LinkedBank>, val productionLinks: Int)
 
-/** Encrypts the backup with a password. Takes about a second on purpose, to slow down guessing. */
+/** Hands each bank in [backup] to the server for its kind, without linking it again. Safe to repeat. Returns the number of banks. */
+suspend fun restoreToServer(backup: TokenBackup, serverFor: (PlaidEnvironment) -> ServerFinanceRepository): Int {
+    if (backup.productionLinks > 0) serverFor(PlaidEnvironment.PRODUCTION).addRealLinks(backup.productionLinks)
+    backup.banks.forEach { serverFor(it.environment).importBank(it) }
+    return backup.banks.size
+}
+
+/** Encrypts a backup in the old format with a password, for tests. Takes about a second on purpose, to slow down guessing. */
 @RequiresApi(26)
 fun writeBackup(backup: TokenBackup, password: String, iterations: Int = ITERATIONS): String {
     val random = SecureRandom()

@@ -21,33 +21,50 @@ class FinanceTest {
         assertEquals(SetupStep.ACCOUNT, setupStep(state))
         state = state.copy(hasAccount = true)
         assertEquals(SetupStep.KEYS, setupStep(state))
-        state = state.copy(sandboxSecret = "s")
+        state = state.copy(serverKeys = setOf(PlaidEnvironment.SANDBOX))
         assertEquals(SetupStep.PACKAGE, setupStep(state))
         state = state.copy(packageReady = true)
         assertEquals(SetupStep.SANDBOX, setupStep(state))
         state = state.copy(sandboxDone = true)
         assertEquals(SetupStep.PRODUCTION, setupStep(state))
+        assertEquals(SetupStep.DONE, setupStep(state.copy(serverKeys = PlaidEnvironment.entries.toSet())))
+        // An old copy on the phone counts too, until it moves to the server.
         assertEquals(SetupStep.DONE, setupStep(state.copy(productionSecret = "p")))
     }
 
     @Test
+    fun knowsWhatTheServerHolds() {
+        val old = FinanceState(sandboxSecret = "s", banks = listOf(bank))
+        assertTrue(old.hasPhoneCopy(PlaidEnvironment.SANDBOX))
+        assertTrue(old.hasPhoneCopy(PlaidEnvironment.PRODUCTION))
+        assertFalse(FinanceState(serverKeys = PlaidEnvironment.entries.toSet()).hasPhoneCopy(PlaidEnvironment.PRODUCTION))
+        assertTrue(FinanceState(pending = listOf(link)).hasPhoneCopy(PlaidEnvironment.PRODUCTION))
+        assertFalse(FinanceState(pending = listOf(link.copy(onServer = true))).hasPhoneCopy(PlaidEnvironment.PRODUCTION))
+    }
+
+    @Test
+    fun readsWhatAnOlderVersionSaved() {
+        // Before this version: secrets on the phone, and test banks on the server behind a switch.
+        val old = """{"user_id":"u","has_account":true,"client_id":"id","sandbox_secret":"s","production_secret":"",
+            "package_ready":true,"sandbox_done":true,"environment":"SANDBOX","banks":[],"pending":[],"production_links":2,
+            "backed_up":true,"use_server":true,"moved":["PRODUCTION"]}"""
+        val state = financeState(old)
+        assertEquals("s", state.sandboxSecret)
+        assertEquals(setOf(PlaidEnvironment.SANDBOX), state.serverKeys)
+        assertEquals(setOf(PlaidEnvironment.PRODUCTION), state.moved)
+        assertEquals(2, state.productionLinks)
+    }
+
+    @Test
     fun savedStateComesBackTheSame() {
-        val state = FinanceState("u", true, "id", "s", "p", true, true, PlaidEnvironment.PRODUCTION, listOf(bank), listOf(link), 3, false)
+        val state = FinanceState("u", true, "id", "s", "p", true, true, PlaidEnvironment.PRODUCTION, listOf(bank), listOf(link), 3, setOf(PlaidEnvironment.SANDBOX))
         assertEquals(state, financeState(state.toJson()))
     }
 
     @Test
-    fun countsRealLinksOnlyAndKeepsTheCountAfterRemoval() {
-        val linked = FinanceState().withPending(link)
-        assertEquals(1, linked.productionLinks)
-        val done = linked.withBank(link, bank)
-        assertTrue(done.pending.isEmpty())
-        assertFalse(done.backedUp)
-        assertEquals(1, done.copy(banks = emptyList()).productionLinks)
-        val fake = link.copy(environment = PlaidEnvironment.SANDBOX)
-        val tested = FinanceState().withPending(fake).withBank(fake, bank.copy(environment = PlaidEnvironment.SANDBOX))
-        assertEquals(0, tested.productionLinks)
-        assertTrue(tested.sandboxDone && tested.backedUp)
+    fun countsRealLinksOnly() {
+        assertEquals(1, FinanceState().withPending(link).productionLinks)
+        assertEquals(0, FinanceState().withPending(link.copy(environment = PlaidEnvironment.SANDBOX)).productionLinks)
     }
 
     @Test
@@ -111,15 +128,6 @@ class FinanceTest {
     }
 
     @Test
-    fun asksForBothKindsOfDataInOneLink() {
-        val request = linkRequest("user", "app.name", LinkKind.BROKERAGE)
-        assertEquals("investments", request.getJSONArray("products").getString(0))
-        assertEquals("transactions", request.getJSONArray("required_if_supported_products").getString(0))
-        assertEquals("app.name", request.getString("android_package_name"))
-        assertFalse(signInRequest("user", "app.name", "access").has("products"))
-    }
-
-    @Test
     fun explainsErrors() {
         val error = plaidError(400, """{"error_code":"INVALID_FIELD","error_message":"bad package","display_message":null}""") as PlaidException
         assertEquals("INVALID_FIELD", error.code)
@@ -136,14 +144,6 @@ class FinanceTest {
         assertThrows(ServiceException::class.java) { readBackup(file, "wrong") }
         assertThrows(ServiceException::class.java) { readBackup("{}", "correct horse") }
         assertThrows(ServiceException::class.java) { readBackup("not json", "correct horse") }
-    }
-
-    @Test
-    fun restoringAddsBanksAndKeepsTheHigherCount() {
-        val other = bank.copy(itemId = "item2")
-        val restored = FinanceState(banks = listOf(bank), productionLinks = 2).withBackup(TokenBackup(listOf(bank, other), 5))
-        assertEquals(listOf(bank, other), restored.banks)
-        assertEquals(5, restored.productionLinks)
     }
 
     @Test

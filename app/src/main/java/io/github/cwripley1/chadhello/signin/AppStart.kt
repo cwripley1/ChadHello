@@ -66,7 +66,7 @@ fun AppStart() {
             skipped = true
         })
     } else {
-        AppScreen(name, expired, hasSession, serverNeed(name, expired, hasSession, full), onSignedIn = ::signedIn, onSignOut = {
+        AppScreen(name, expired, serverNeed(name, expired, hasSession, full), onSignedIn = ::signedIn, onSignOut = {
             val oldToken = store.clear()
             name = null
             expired = false
