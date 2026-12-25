@@ -13,7 +13,7 @@ import io.github.cwripley1.chadhello.signin.AppStart
 import io.github.cwripley1.chadhello.signin.GoogleAccounts
 import io.github.cwripley1.chadhello.signin.LocalGoogleAccounts
 import io.github.cwripley1.chadhello.signin.SignedIn
-import io.github.cwripley1.chadhello.ui.theme.MyApplicationTheme
+import io.github.cwripley1.chadhello.ui.theme.ChadHelloTheme
 
 /** Stands in for Google in screen tests. Signing in always works as [name], with no server session. */
 class FakeGoogleAccount(val name: String = "Test User") : GoogleAccounts {
@@ -43,7 +43,7 @@ fun ComposeContentTestRule.openApp(google: GoogleAccounts = FakeGoogleAccount())
 
 @Composable
 private fun App(google: GoogleAccounts) {
-    MyApplicationTheme(dynamicColor = false) {
+    ChadHelloTheme {
         CompositionLocalProvider(LocalGoogleAccounts provides google) { AppStart() }
     }
 }

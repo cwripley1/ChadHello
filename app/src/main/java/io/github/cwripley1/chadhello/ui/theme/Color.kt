@@ -1,11 +1,88 @@
 package io.github.cwripley1.chadhello.ui.theme
 
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
+/*
+ * ChadHello blue: blues, cool grays and near-black, the same on every phone. Red is only for errors and losses.
+ * The feature page "ChadHello new look" (cwripley1/agent-workers#23) shows each color and what it's for.
+ */
 
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+val ChadHelloLight = lightColorScheme(
+    primary = Color(0xFF2B5EA7),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFD6E3FF),
+    onPrimaryContainer = Color(0xFF001B3E),
+    inversePrimary = Color(0xFFA8C8FF),
+    secondary = Color(0xFF545F71),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFDCE2EC),
+    onSecondaryContainer = Color(0xFF141C28),
+    tertiary = Color(0xFF50606F),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFD4E0EC),
+    onTertiaryContainer = Color(0xFF0D1D2A),
+    error = Color(0xFFBA1A1A),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
+    background = Color(0xFFF8F9FB),
+    onBackground = Color(0xFF111418),
+    surface = Color(0xFFF8F9FB),
+    onSurface = Color(0xFF111418),
+    surfaceVariant = Color(0xFFE0E3EA),
+    onSurfaceVariant = Color(0xFF44484F),
+    surfaceTint = Color(0xFF2B5EA7),
+    inverseSurface = Color(0xFF2E3135),
+    inverseOnSurface = Color(0xFFEFF1F5),
+    outline = Color(0xFF74787F),
+    outlineVariant = Color(0xFFC4C8CF),
+    scrim = Color(0xFF000000),
+    surfaceBright = Color(0xFFF8F9FB),
+    surfaceDim = Color(0xFFD8DADF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF1F3F6),
+    surfaceContainer = Color(0xFFEBEEF2),
+    surfaceContainerHigh = Color(0xFFE5E8EC),
+    surfaceContainerHighest = Color(0xFFE2E6EB),
+)
+
+val ChadHelloDark = darkColorScheme(
+    primary = Color(0xFFA8C8FF),
+    onPrimary = Color(0xFF00305F),
+    primaryContainer = Color(0xFF1E4A85),
+    onPrimaryContainer = Color(0xFFD6E3FF),
+    inversePrimary = Color(0xFF2B5EA7),
+    secondary = Color(0xFFBCC7DA),
+    onSecondary = Color(0xFF263141),
+    secondaryContainer = Color(0xFF2A313C),
+    onSecondaryContainer = Color(0xFFDCE2EC),
+    tertiary = Color(0xFFB8C8DA),
+    onTertiary = Color(0xFF223240),
+    tertiaryContainer = Color(0xFF37475A),
+    onTertiaryContainer = Color(0xFFD4E0EC),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
+    background = Color(0xFF0A0B0D),
+    onBackground = Color(0xFFE3E5E9),
+    surface = Color(0xFF0A0B0D),
+    onSurface = Color(0xFFE3E5E9),
+    surfaceVariant = Color(0xFF43474E),
+    onSurfaceVariant = Color(0xFFC4C8CF),
+    surfaceTint = Color(0xFFA8C8FF),
+    inverseSurface = Color(0xFFE3E5E9),
+    inverseOnSurface = Color(0xFF2E3135),
+    outline = Color(0xFF8E9299),
+    outlineVariant = Color(0xFF43474E),
+    scrim = Color(0xFF000000),
+    surfaceBright = Color(0xFF2F3237),
+    surfaceDim = Color(0xFF0A0B0D),
+    surfaceContainerLowest = Color(0xFF050607),
+    surfaceContainerLow = Color(0xFF131518),
+    surfaceContainer = Color(0xFF191C20),
+    surfaceContainerHigh = Color(0xFF1F2226),
+    surfaceContainerHighest = Color(0xFF23272C),
+)
