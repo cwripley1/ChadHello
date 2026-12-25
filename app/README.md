@@ -30,7 +30,7 @@ The backup rules in `src/main/res/xml/` list these files by name, so rename both
 
 ## Homes
 
-The Homes tab finds homes near you, and `AddressSearch.kt` looks up an address you paste in. `AddressLookup.kt` makes the requests, and `Homes.kt` reads the results and measures distance.
+The Homes tab has one search field (`AddressSearch.kt`): with nothing typed, its location button finds homes near you, and once you type or paste an address, it looks that up. Tests swap the lookup for a fake through `LocalAddressLookup`. `AddressLookup.kt` makes the requests, and `Homes.kt` reads the results and measures distance.
 
 - Homes come from the City of Phoenix parcel map (free, no key, single-family lots only) or Android's Geocoder, which works anywhere.
 - For a pasted address, Android finds it, then the parcel map supplies the exact lot if it has that house. If Android finds only the street or city, the app shows nothing, because the schools could be wrong.

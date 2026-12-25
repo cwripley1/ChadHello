@@ -9,6 +9,8 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
+import io.github.cwripley1.chadhello.homes.FoundAddress
+import io.github.cwripley1.chadhello.homes.LocalAddressLookup
 import io.github.cwripley1.chadhello.signin.AppStart
 import io.github.cwripley1.chadhello.signin.GoogleAccounts
 import io.github.cwripley1.chadhello.signin.LocalGoogleAccounts
@@ -32,19 +34,22 @@ class FakeGoogleAccount(val name: String = "Test User") : GoogleAccounts {
     }
 }
 
+/** A typed address lookup for tests: finds nothing, and never reaches a real service. */
+val NoAddresses: suspend (Context, String) -> FoundAddress? = { _, _ -> null }
+
 /**
- * Opens the whole app as it starts on a phone, with [google] in place of Google, a [FakeAndroidKeyStore]
- * and the app's fixed colors.
+ * Opens the whole app as it starts on a phone, with [google] in place of Google, [addresses] in place of the real
+ * address lookup, a [FakeAndroidKeyStore] and the app's fixed colors.
  */
-fun ComposeContentTestRule.openApp(google: GoogleAccounts = FakeGoogleAccount()) {
+fun ComposeContentTestRule.openApp(google: GoogleAccounts = FakeGoogleAccount(), addresses: suspend (Context, String) -> FoundAddress? = NoAddresses) {
     FakeAndroidKeyStore.install()
-    setContent { App(google) }
+    setContent { App(google, addresses) }
 }
 
 @Composable
-private fun App(google: GoogleAccounts) {
+private fun App(google: GoogleAccounts, addresses: suspend (Context, String) -> FoundAddress?) {
     ChadHelloTheme {
-        CompositionLocalProvider(LocalGoogleAccounts provides google) { AppStart() }
+        CompositionLocalProvider(LocalGoogleAccounts provides google, LocalAddressLookup provides addresses) { AppStart() }
     }
 }
 

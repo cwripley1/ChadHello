@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -105,28 +104,18 @@ fun NearestHomeScreen(name: String?, expired: Boolean, onSignedIn: suspend (Sign
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Greeting(name)
         if (expired) Text("Your sign-in has expired. Please sign in again.", textAlign = TextAlign.Center)
         if (name == null || expired) SignInButton(onSignedIn)
-        AddressSearch()
-        HorizontalDivider()
-        Button(
-            enabled = !searching,
-            onClick = {
-                val fine = Manifest.permission.ACCESS_FINE_LOCATION
-                if (ContextCompat.checkSelfPermission(context, fine) == PackageManager.PERMISSION_GRANTED) search()
-                else permissionLauncher.launch(arrayOf(fine, Manifest.permission.ACCESS_COARSE_LOCATION))
-            }
-        ) { Text(if (searching) "Finding…" else "Find nearest home") }
-        Text(
-            "When you tap, sends your location to the City of Phoenix parcel map and Android's address service, " +
-                "and where the app has no zone map, to the federal school search.",
-            style = MaterialTheme.typography.bodySmall
-        )
+        AddressSearch(finding = searching, onFindNearest = {
+            val fine = Manifest.permission.ACCESS_FINE_LOCATION
+            if (ContextCompat.checkSelfPermission(context, fine) == PackageManager.PERMISSION_GRANTED) search()
+            else permissionLauncher.launch(arrayOf(fine, Manifest.permission.ACCESS_COARSE_LOCATION))
+        })
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         results?.let { ResultsList(it) }
     }
