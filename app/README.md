@@ -112,3 +112,17 @@ Every step is safe to repeat, because the server saves each bank once. Remove th
 ## Updates and sharing
 
 `AppUpdate.kt` looks for a newer GitHub release at launch, and `UpdateCard.kt` shows the button. Only the released app checks. Obtainium can install updates too. `ShareApp.kt` copies the download link.
+
+## Screen tests
+
+Screen tests open the app's real screens on the computer, tap through them and check what they show, with no phone or emulator. They run with the other unit tests in `testDebugUnitTest`, so they run in every pull request's checks and in cloud sessions too. Robolectric stands in for Android, and Compose's test library does the tapping. `AppScreenTest` and `signin/SignInScreenTest` show how.
+
+- **Open the app with `openApp()`** from `shared/ScreenTests.kt`. It starts at the sign-in screen, like a fresh install.
+- **Google is always fake.** `openApp` swaps in `FakeGoogleAccount` through `LocalGoogleAccounts` in `AppStart.kt`, so tapping **Sign in with Google** signs in as "Test User" with no server session. `signedInBefore()` starts the app already signed in, or with an expired session.
+- **Android's Keystore is fake too.** `FakeAndroidKeyStore` keeps made-up keys in memory, so anything that encrypts with `PhoneCipher` works.
+- **Never use a real account, key, bank or network** in a screen test. Anything that would reach a server needs a fake first.
+- **Wait for background work** with `waitForText()` after signing in, signing out or opening Finance, because saving and loading run off the main thread.
+- Tabs share names with their screens' headings, so `AppScreenTest` finds a tab by its role.
+- `src/test/resources/robolectric.properties` sets a phone-sized screen and the Android version the tests run on. Raise it once Robolectric supports the app's `targetSdk`.
+
+What still needs a phone: real Google sign-in, real banks and outside services, the camera, real location, and updating over an older version.

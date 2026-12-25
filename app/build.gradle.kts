@@ -71,6 +71,10 @@ android {
     buildFeatures {
         compose = true
     }
+    // Screen tests run on the computer with Robolectric, so they need the app's resources.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 dependencies {
@@ -88,6 +92,11 @@ dependencies {
     implementation(libs.plaid.link)
     testImplementation(libs.junit)
     testImplementation(libs.json) // Android only stubs org.json in local tests
+    // Screen tests: Compose screens on Robolectric, without a phone (app/README.md).
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.junit)
+    testImplementation(libs.robolectric)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

@@ -1,5 +1,7 @@
 package io.github.cwripley1.chadhello.signin
 
+import android.app.Activity
+import android.content.Context
 import android.util.Log
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
@@ -25,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -40,11 +43,25 @@ import io.github.cwripley1.chadhello.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+/** Signs in and out with Google. Screen tests provide a fake account instead, so they never reach Google. */
+interface GoogleAccounts {
+    suspend fun signIn(activity: Activity): SignedIn
+    suspend fun signOut(context: Context)
+}
+
+private object RealGoogleAccounts : GoogleAccounts {
+    override suspend fun signIn(activity: Activity) = signInWithGoogle(activity)
+    override suspend fun signOut(context: Context) = signOutOfGoogle(context)
+}
+
+val LocalGoogleAccounts = staticCompositionLocalOf<GoogleAccounts> { RealGoogleAccounts }
+
 /** Opens on the sign-in screen until the user signs in or skips it, then shows the app. Signing out comes back here. */
 @Composable
 fun AppStart() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val google = LocalGoogleAccounts.current
     val store = remember { AccountStore(context) }
     var name by remember { mutableStateOf(store.name) }
     var expired by remember { mutableStateOf(store.sessionExpired) }
@@ -73,7 +90,7 @@ fun AppStart() {
             hasSession = false
             full = false
             skipped = false
-            scope.launch { signOutOfGoogle(context) }
+            scope.launch { google.signOut(context) }
             scope.launch { oldToken()?.let { signOutOfServer(it) } }
         })
     }
@@ -104,6 +121,7 @@ private fun SignInScreen(onSignedIn: suspend (SignedIn) -> Unit, onSkip: () -> U
 @Composable
 fun SignInButton(onSignedIn: suspend (SignedIn) -> Unit, modifier: Modifier = Modifier) {
     val activity = LocalActivity.current ?: return
+    val google = LocalGoogleAccounts.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -114,7 +132,7 @@ fun SignInButton(onSignedIn: suspend (SignedIn) -> Unit, modifier: Modifier = Mo
             problem = null
             scope.launch {
                 try {
-                    onSignedIn(signInWithGoogle(activity))
+                    onSignedIn(google.signIn(activity))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
