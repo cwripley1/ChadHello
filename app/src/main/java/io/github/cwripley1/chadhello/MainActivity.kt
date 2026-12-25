@@ -30,7 +30,7 @@ fun Greeting(name: String?, modifier: Modifier = Modifier) {
     Text(
         text = if (name == null) "Hello!" else "Hello $name!",
         modifier = modifier,
-        style = MaterialTheme.typography.displayMedium,
+        style = MaterialTheme.typography.headlineSmall,
         textAlign = TextAlign.Center
     )
 }

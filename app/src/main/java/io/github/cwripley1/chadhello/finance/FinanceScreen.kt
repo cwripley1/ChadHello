@@ -292,7 +292,6 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("Finance", style = MaterialTheme.typography.displayMedium)
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             notice?.let { Text(it) }
             val saved = state

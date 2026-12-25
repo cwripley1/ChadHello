@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import io.github.cwripley1.chadhello.signin.AccountStore
+import io.github.cwripley1.chadhello.homes.FoundAddress
+import io.github.cwripley1.chadhello.homes.LocalAddressLookup
 import io.github.cwripley1.chadhello.signin.AppStart
 import io.github.cwripley1.chadhello.signin.GoogleAccounts
 import io.github.cwripley1.chadhello.signin.LocalGoogleAccounts
@@ -37,22 +39,30 @@ class FakeGoogleAccount(val name: String = "Test User") : GoogleAccounts {
     }
 }
 
+/** A typed address lookup for tests: finds nothing, and never reaches a real service. */
+val NoAddresses: suspend (Context, String) -> FoundAddress? = { _, _ -> null }
+
 /**
- * Opens the whole app as it starts on a phone, with [google] in place of Google, a [FakeAndroidKeyStore],
- * and [server] in place of ChadHello's server (none at all if it's left out).
+ * Opens the whole app as it starts on a phone, with [google] in place of Google, [addresses] in place of the real
+ * address lookup, [server] in place of ChadHello's server (none at all if it's left out), a [FakeAndroidKeyStore]
+ * and the app's fixed colors.
  */
-fun ComposeContentTestRule.openApp(google: GoogleAccounts = FakeGoogleAccount(), server: FakeChadHelloServer? = null) {
+fun ComposeContentTestRule.openApp(
+    google: GoogleAccounts = FakeGoogleAccount(),
+    addresses: suspend (Context, String) -> FoundAddress? = NoAddresses,
+    server: FakeChadHelloServer? = null
+) {
     FakeAndroidKeyStore.install()
-    setContent { App(google, server?.address ?: NO_SERVER) }
+    setContent { App(google, addresses, server?.address ?: NO_SERVER) }
 }
 
 /** Refuses every connection, so a test without a [FakeChadHelloServer] can never reach the real server. */
 private const val NO_SERVER = "http://127.0.0.1:9"
 
 @Composable
-private fun App(google: GoogleAccounts, server: String) {
+private fun App(google: GoogleAccounts, addresses: suspend (Context, String) -> FoundAddress?, server: String) {
     ChadHelloTheme {
-        CompositionLocalProvider(LocalGoogleAccounts provides google, LocalServerAddress provides server) { AppStart() }
+        CompositionLocalProvider(LocalGoogleAccounts provides google, LocalAddressLookup provides addresses, LocalServerAddress provides server) { AppStart() }
     }
 }
 
