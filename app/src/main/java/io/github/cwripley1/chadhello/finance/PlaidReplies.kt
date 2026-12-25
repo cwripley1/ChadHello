@@ -90,7 +90,8 @@ fun parseHoldings(reply: JSONObject): List<Holding> = read {
             quantity = it.getDouble("quantity"),
             value = it.numberOrNull("institution_value"),
             costBasis = it.numberOrNull("cost_basis"),
-            currency = it.currency()
+            currency = it.currency(),
+            accountId = it.textOrNull("account_id").orEmpty()
         )
     }.sortedByDescending { it.value ?: 0.0 }
 }

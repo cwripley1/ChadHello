@@ -37,7 +37,7 @@ data class Account(
     /** What the account adds to a total: its balance, or minus what's owed on a card or loan. */
     val net get() = balance?.let { if (isDebt) -it else it }
 
-    /** A short word for the kind of account, from Plaid's subtype where it sent one. */
+    /** A short word for the kind of account, from Plaid's subtype where it sent one, such as "IRA" or "Credit card". */
     val kind get() = subtype.ifEmpty {
         when (type) {
             "depository" -> "bank account"
@@ -45,13 +45,28 @@ data class Account(
             "investment", "brokerage" -> "investments"
             else -> type
         }
-    }.replaceFirstChar { it.uppercase() }
+    }.split(" ").joinToString(" ") { if (it in ACRONYMS) it.uppercase() else it }.replaceFirstChar { it.uppercase() }
 }
+
+/** Plaid subtype words that are written in capitals. */
+private val ACRONYMS = setOf("ira", "hsa", "cd", "401a", "401k", "403b", "457b", "529", "sep", "ugma", "utma", "tfsa", "rrsp", "rrif", "isa", "lira", "lif")
 
 /** A positive [amount] is money going out, as Plaid sends it. */
 data class Transaction(val id: String, val accountId: String, val date: String, val name: String, val amount: Double, val currency: String, val pending: Boolean)
 
-data class Holding(val name: String, val ticker: String, val quantity: Double, val value: Double?, val costBasis: Double?, val currency: String)
+/** One position. [accountId] is the account that holds it, or empty in older replies. */
+data class Holding(
+    val name: String,
+    val ticker: String,
+    val quantity: Double,
+    val value: Double?,
+    val costBasis: Double?,
+    val currency: String,
+    val accountId: String = ""
+) {
+    /** What it's worth over what it cost, where Plaid sent both. */
+    val gain get() = if (value != null && costBasis != null) value - costBasis else null
+}
 
 data class BankData(
     val accounts: List<Account> = emptyList(),
