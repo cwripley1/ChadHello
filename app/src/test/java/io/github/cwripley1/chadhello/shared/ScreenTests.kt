@@ -5,15 +5,20 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
+import io.github.cwripley1.chadhello.signin.AccountStore
 import io.github.cwripley1.chadhello.signin.AppStart
 import io.github.cwripley1.chadhello.signin.GoogleAccounts
 import io.github.cwripley1.chadhello.signin.LocalGoogleAccounts
+import io.github.cwripley1.chadhello.signin.LocalServerAddress
+import io.github.cwripley1.chadhello.signin.ServerSession
 import io.github.cwripley1.chadhello.signin.SignedIn
 import io.github.cwripley1.chadhello.ui.theme.ChadHelloTheme
+import kotlinx.coroutines.runBlocking
 
 /** Stands in for Google in screen tests. Signing in always works as [name], with no server session. */
 class FakeGoogleAccount(val name: String = "Test User") : GoogleAccounts {
@@ -33,22 +38,38 @@ class FakeGoogleAccount(val name: String = "Test User") : GoogleAccounts {
 }
 
 /**
- * Opens the whole app as it starts on a phone, with [google] in place of Google, a [FakeAndroidKeyStore]
- * and the app's fixed colors.
+ * Opens the whole app as it starts on a phone, with [google] in place of Google, a [FakeAndroidKeyStore],
+ * and [server] in place of ChadHello's server (none at all if it's left out).
  */
-fun ComposeContentTestRule.openApp(google: GoogleAccounts = FakeGoogleAccount()) {
+fun ComposeContentTestRule.openApp(google: GoogleAccounts = FakeGoogleAccount(), server: FakeChadHelloServer? = null) {
     FakeAndroidKeyStore.install()
-    setContent { App(google) }
+    setContent { App(google, server?.address ?: NO_SERVER) }
 }
 
+/** Refuses every connection, so a test without a [FakeChadHelloServer] can never reach the real server. */
+private const val NO_SERVER = "http://127.0.0.1:9"
+
 @Composable
-private fun App(google: GoogleAccounts) {
+private fun App(google: GoogleAccounts, server: String) {
     ChadHelloTheme {
-        CompositionLocalProvider(LocalGoogleAccounts provides google) { AppStart() }
+        CompositionLocalProvider(LocalGoogleAccounts provides google, LocalServerAddress provides server) { AppStart() }
     }
 }
 
-/** Saves a sign-in from an earlier launch, so [openApp] starts signed in as [name]. [sessionExpiresAt] is in seconds. */
+/**
+ * Saves a sign-in from an earlier launch, so [openApp] starts signed in as [name], with a made-up server session
+ * that only a [FakeChadHelloServer] accepts. Botany and Finance then use the fake server.
+ */
+fun signedInWithSession(name: String = "Test User") = runBlocking {
+    FakeAndroidKeyStore.install()
+    val inADay = System.currentTimeMillis() / 1000 + 86_400
+    AccountStore(ApplicationProvider.getApplicationContext()).save(SignedIn(name, ServerSession("fake-session", inADay)))
+}
+
+/**
+ * Saves a sign-in from an earlier launch with no server session, so [openApp] starts signed in as [name].
+ * [sessionExpiresAt] is in seconds.
+ */
 fun signedInBefore(name: String = "Test User", sessionExpiresAt: Long? = null) {
     val context = ApplicationProvider.getApplicationContext<Context>()
     context.getSharedPreferences("google_account", Context.MODE_PRIVATE).edit()
@@ -64,4 +85,15 @@ fun signedInBefore(name: String = "Test User", sessionExpiresAt: Long? = null) {
 fun ComposeContentTestRule.waitForText(text: String, substring: Boolean = false): SemanticsNodeInteraction {
     waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text, substring).fetchSemanticsNodes().isNotEmpty() }
     return onNodeWithText(text, substring)
+}
+
+/**
+ * Waits until [text] is on screen where the user can see it. Use it for text that more than one tab shows,
+ * since every tab stays loaded beside the one in view.
+ */
+fun ComposeContentTestRule.waitForShown(text: String, substring: Boolean = false) {
+    waitUntil(timeoutMillis = 5_000) {
+        val nodes = onAllNodesWithText(text, substring)
+        nodes.fetchSemanticsNodes().indices.any { runCatching { nodes[it].assertIsDisplayed() }.isSuccess }
+    }
 }

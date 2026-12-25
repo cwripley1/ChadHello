@@ -62,6 +62,7 @@ fun AppStart() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val google = LocalGoogleAccounts.current
+    val server = LocalServerAddress.current
     val store = remember { AccountStore(context) }
     var name by remember { mutableStateOf(store.name) }
     var expired by remember { mutableStateOf(store.sessionExpired) }
@@ -91,7 +92,7 @@ fun AppStart() {
             full = false
             skipped = false
             scope.launch { google.signOut(context) }
-            scope.launch { oldToken()?.let { signOutOfServer(it) } }
+            scope.launch { oldToken()?.let { signOutOfServer(it, server) } }
         })
     }
 }

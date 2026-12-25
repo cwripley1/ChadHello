@@ -11,9 +11,16 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.cwripley1.chadhello.finance.FinanceLock
+import io.github.cwripley1.chadhello.finance.relockFinance
+import io.github.cwripley1.chadhello.shared.FakeChadHelloServer
+import io.github.cwripley1.chadhello.shared.FakeServerReplies
 import io.github.cwripley1.chadhello.shared.openApp
+import io.github.cwripley1.chadhello.shared.signedInWithSession
+import io.github.cwripley1.chadhello.shared.waitForShown
 import io.github.cwripley1.chadhello.shared.signedInBefore
 import io.github.cwripley1.chadhello.shared.waitForText
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,22 +75,51 @@ class ScreenshotTest {
         capture("homes_signed_in", dark)
     }
 
-    private fun botany(dark: Boolean) {
+    private val server = FakeChadHelloServer()
+
+    @After
+    fun close() {
+        relockFinance()
+        server.close()
+    }
+
+    /** Signed in with a fake session, and a fake server that has both Botany keys and one fake bank. */
+    private fun openSetUp(dark: Boolean) {
         theme(dark)
-        signedInBefore("Test User")
-        compose.openApp()
+        FakeServerReplies.everythingSetUp(server)
+        signedInWithSession("Test User")
+        compose.openApp(server = server)
+    }
+
+    private fun botany(dark: Boolean) {
+        openSetUp(dark)
         tab("Botany").performClick()
-        compose.waitForText("Find out what a plant is", substring = true)
+        compose.waitForText("Choose photos")
         capture("botany", dark)
     }
 
     private fun finance(dark: Boolean) {
-        theme(dark)
-        signedInBefore("Test User")
-        compose.openApp()
+        FinanceLock.unlock()
+        openSetUp(dark)
         tab("Finance").performClick()
-        compose.waitForText("All your accounts in one place. The app can't move money.")
+        compose.waitForText("2 accounts")
         capture("finance", dark)
+    }
+
+    private fun financeLocked(dark: Boolean) {
+        openSetUp(dark)
+        tab("Finance").performClick()
+        compose.waitForText("Your accounts are locked.")
+        capture("finance_locked", dark)
+    }
+
+    private fun botanySignedOut(dark: Boolean) {
+        theme(dark)
+        compose.openApp(server = server)
+        compose.onNodeWithText("Skip for now").performClick()
+        tab("Botany").performClick()
+        compose.waitForShown("Sign in with Google on the Homes tab to use this", substring = true)
+        capture("botany_signed_out", dark)
     }
 
     @Test fun signInLight() = signInScreen(dark = false)
@@ -96,4 +132,8 @@ class ScreenshotTest {
     @Test fun botanyDark() = botany(dark = true)
     @Test fun financeLight() = finance(dark = false)
     @Test fun financeDark() = finance(dark = true)
+    @Test fun financeLockedLight() = financeLocked(dark = false)
+    @Test fun financeLockedDark() = financeLocked(dark = true)
+    @Test fun botanySignedOutLight() = botanySignedOut(dark = false)
+    @Test fun botanySignedOutDark() = botanySignedOut(dark = true)
 }

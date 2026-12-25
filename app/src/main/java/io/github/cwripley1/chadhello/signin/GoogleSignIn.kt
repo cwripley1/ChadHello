@@ -43,9 +43,9 @@ private suspend fun pickGoogleAccount(activity: Activity, nonce: String?): Googl
 }
 
 /** Ends the session on the server. If that fails, it ends by itself, and this phone has already forgotten it. */
-suspend fun signOutOfServer(token: String) {
+suspend fun signOutOfServer(token: String, address: String = SERVER_URL) {
     try {
-        SignInServer().signOut(token)
+        SignInServer(address).signOut(token)
     } catch (e: IOException) {
         Log.w("SignInServer", "Couldn't end the session: ${e.javaClass.simpleName}")
     }

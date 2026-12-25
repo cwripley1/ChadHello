@@ -1,5 +1,10 @@
 package io.github.cwripley1.chadhello.signin
 
+import androidx.compose.runtime.staticCompositionLocalOf
+
+/** Where the screens reach ChadHello's server. Screen tests point it at a fake server on the computer. */
+val LocalServerAddress = staticCompositionLocalOf { SERVER_URL }
+
 /** How many accounts ChadHello's server takes. It's set on the server, as MAX_USERS. */
 const val SERVER_ACCOUNTS = 5
 
