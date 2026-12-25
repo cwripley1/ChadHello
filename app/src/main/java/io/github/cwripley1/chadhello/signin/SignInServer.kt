@@ -16,8 +16,14 @@ class ServerSession(val token: String, val expiresAt: Long)
 
 class GoogleAccount(val name: String, val idToken: String)
 
-/** [session] is null if the server is down or doesn't accept this account. The app works without one. */
-class SignedIn(val name: String, val session: ServerSession?)
+/**
+ * [session] is null if the server is down or doesn't accept this account. The app works without one.
+ * [serverFull] means the server refused because it already has as many accounts as it takes.
+ */
+class SignedIn(val name: String, val session: ServerSession?, val serverFull: Boolean = false)
+
+/** The server already has as many accounts as it takes, so it refused a new one. */
+class ServerFullException : IOException("The server is full")
 
 /** This app's own server, in the server folder. Every call throws [IOException] if it can't be reached or fails. */
 class SignInServer(private val address: String = SERVER_URL) {
@@ -25,15 +31,24 @@ class SignInServer(private val address: String = SERVER_URL) {
     /** A one-time code for Google to put inside the ID token, so a stolen token can't be used again. */
     suspend fun nonce(): String = read(post("/auth/nonce")) { getString("nonce") }
 
-    /** Null if the server doesn't accept this account. */
+    /** Null if the server doesn't accept this account. Throws [ServerFullException] if it's full. */
     suspend fun signIn(idToken: String): ServerSession? {
         val reply = post("/auth/google", body = JSONObject().put("idToken", idToken).toString())
-        if (reply.first == 403) return null
+        if (reply.first == 403) {
+            if (errorIn(reply.second) == "server_full") throw ServerFullException()
+            return null
+        }
         return read(reply) { ServerSession(getString("token"), getLong("expiresAt")) }
     }
 
     suspend fun signOut(token: String) {
         read(post("/auth/sign-out", token = token)) {}
+    }
+
+    private fun errorIn(reply: String): String = try {
+        JSONObject(reply).optString("error")
+    } catch (_: JSONException) {
+        ""
     }
 
     /** Errors never include the reply, because it could hold a token. */
@@ -90,7 +105,15 @@ suspend fun signIn(server: SignInServer, onServerProblem: (Exception) -> Unit, g
 
     val nonce = optional { server.nonce() }
     val account = google(nonce)
+    var full = false
     // The server refuses a token without its own code, so there's no point in sending one.
-    val session = if (nonce == null) null else optional { server.signIn(account.idToken) }
-    return SignedIn(account.name, session)
+    val session = if (nonce == null) null else optional {
+        try {
+            server.signIn(account.idToken)
+        } catch (_: ServerFullException) {
+            full = true
+            null
+        }
+    }
+    return SignedIn(account.name, session, full)
 }

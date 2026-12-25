@@ -76,7 +76,7 @@ fun ApiKeyCard(service: KeyService, onSave: (String) -> Unit) {
                 TextButton(onClick = { uriHandler.openUri(service.keysPage) }) { Text("Get a key") }
             }
             Text(
-                "Your key is encrypted on this phone and sent only to ${service.label}.",
+                "Your server checks the key with ${service.label}, then keeps it encrypted. It never comes back to this phone.",
                 style = MaterialTheme.typography.bodySmall
             )
         }

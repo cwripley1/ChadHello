@@ -6,21 +6,22 @@ The code is in `src/main/java/io/github/cwripley1/chadhello/`, in one folder per
 
 ## Keys and saved data
 
-Keys and bank tokens are encrypted on the phone by `PhoneCipher.kt`. These preference files are also kept out of Android's backups:
+Botany's keys live only on the [server](../server/README.md). What the phone still saves is encrypted by `PhoneCipher.kt`, and these preference files are kept out of Android's backups:
 
 | File | Holds |
 |---|---|
-| `google_account` | The signed-in person's name, and their server session |
-| `claude_key` | The Claude and Pl@ntNet keys, saved by `ApiKeyStore.kt` |
+| `google_account` | The signed-in person's name, their server session, and whether the server was full |
+| `claude_key` | Claude and Pl@ntNet keys saved by older versions of the app. `OldPhoneKeys` in `Keys.kt` only reads them to move them to the server, then deletes them |
 | `finance` | Plaid keys and bank tokens |
 
 The backup rules in `src/main/res/xml/` list these files by name, so rename both together and add any new private file there.
 
 ## Google sign-in
 
-`GoogleSignIn.kt` uses Android's Credential Manager, then `SignInServer.kt` signs in to the [server](../server/README.md). Signing in adds a greeting, and a server session that Finance can use.
+`GoogleSignIn.kt` uses Android's Credential Manager, then `SignInServer.kt` signs in to the [server](../server/README.md). Signing in adds a greeting, and a server session that Botany and Finance use.
 
-- **It's optional.** Keep the skip button, and lock nothing behind signing in.
+- **It's optional.** Keep the skip button. Homes works without it. Botany needs it, because it keeps keys only on the server, and `serverNeed` in `ServerAccess.kt` says why when it can't be used.
+- **The server takes 5 accounts.** Once it's full it refuses new ones with `server_full`, and the app says so instead of asking the person to sign in again.
 - **It works without the server.** If the server is down or doesn't accept the account, the person is still signed in to the app, without a session. They get one by signing out and in again once the server accepts them.
 - **Sessions run out.** The server decides when. The app checks at launch and asks the person to sign in again, but keeps their name and everything else working.
 - **The name is only for display.** The app doesn't check Google's ID token, so never use the name to decide what someone can see. Save the name and the encrypted server session, never Google's token.
@@ -70,24 +71,19 @@ Tapping a home shows its schools. `SchoolFinder.kt` picks one of these sources:
 Up to 5 photos of one plant go to two services. Pl@ntNet (`PlantNet.kt`) gives its top 3 species with reference photos. Claude Haiku 5.5 (`ClaudePlants.kt`) compares those with the user's photos and picks one, or none. Either works alone.
 
 **Through the server**
-- Someone signed in to the [server](../server/README.md) can tap **Move keys to server**. `ServerBotany.kt` then sends the photos to the server, which calls both services with the keys it keeps. Anyone else, such as a friend who skipped signing in, uses the keys on their phone as before.
-- A key the server has is used instead of the phone's. If the server can't be checked, Botany uses the phone's keys and says so.
-- **Never lose a key.** The phone keeps its copy until a plant has identified through the server with that key, and deletes it only when the person taps the button and the server confirms it still has the key.
-- The server passes on each service's answer in the same shape, so `parsePlantNet`, `plantsIn` and `pickIn` read both. A service's error comes back as its status, and shows the same message as on the phone.
+- Botany sends the photos to the [server](../server/README.md) through `ServerBotany.kt`, and the server calls both services with the person's own keys. The phone never keeps a key. New keys go straight to the server, which checks each with its service before saving it.
+- Without a server session, Botany shows why and identifies nothing.
+- **Never lose a key.** Older versions of the app kept keys on the phone. Botany offers **Move keys to server** for those, and deletes the phone's copy only once the server says it has that key. Remove `OldPhoneKeys` and the move card once nobody can still have one.
+- The server passes on each service's answer in the same shape, so `parsePlantNet`, `plantsIn` and `pickIn` read it. A service's error comes back as its status, and shows the same message the app always showed.
+- The prompts and the Claude model live on the server. `CLAUDE_MODEL` here only names it in the PDF report, so keep them the same.
 
 **Photos and location**
 - `PhotoLoader.kt` makes a smaller copy of each photo without its location. Send that copy, never the original.
 - Claude also gets the phone's city and state as a hint, from `currentCity` in `AddressLookup.kt`. Never send anything more exact, and keep Botany working when location is off.
 
 **Pl@ntNet**
-- Its key goes in the web address, so never show or log that address, or Java's network errors, which can contain it.
 - Always show the credit next to each reference photo. The free plan also asks for its credit sentence and logo.
 - It lists the most similar photos first, which are often just leaves. `pickReferences` prefers a whole plant and a flower.
-
-**Claude**
-- Don't tell it Pl@ntNet's scores, so that it judges the photos.
-- Never name a real plant in its prompts, even as an example. It can sway the answer.
-- Haiku 5.5 rejects `temperature`, `top_p` and `top_k`, and `max_tokens` includes its thinking.
 
 **The PDF report** (`PlantReport.kt`) is for judging results. Keep the app version and model name in it, and never a key.
 

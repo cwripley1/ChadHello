@@ -49,6 +49,7 @@ fun AppStart() {
     var name by remember { mutableStateOf(store.name) }
     var expired by remember { mutableStateOf(store.sessionExpired) }
     var hasSession by remember { mutableStateOf(store.hasSession) }
+    var full by remember { mutableStateOf(store.serverFull) }
     var skipped by remember { mutableStateOf(store.skipped) }
 
     suspend fun signedIn(account: SignedIn) {
@@ -56,6 +57,7 @@ fun AppStart() {
         name = account.name
         expired = false
         hasSession = store.hasSession
+        full = account.serverFull
     }
 
     if (name == null && !skipped) {
@@ -64,11 +66,12 @@ fun AppStart() {
             skipped = true
         })
     } else {
-        AppScreen(name, expired, hasSession, onSignedIn = ::signedIn, onSignOut = {
+        AppScreen(name, expired, hasSession, serverNeed(name, expired, hasSession, full), onSignedIn = ::signedIn, onSignOut = {
             val oldToken = store.clear()
             name = null
             expired = false
             hasSession = false
+            full = false
             skipped = false
             scope.launch { signOutOfGoogle(context) }
             scope.launch { oldToken()?.let { signOutOfServer(it) } }
@@ -88,7 +91,8 @@ private fun SignInScreen(onSignedIn: suspend (SignedIn) -> Unit, onSkip: () -> U
             SignInButton(onSignedIn)
             TextButton(onClick = onSkip) { Text("Skip for now") }
             Text(
-                "Signing in is optional. ChadHello's server checks it, but never saves your name or email.",
+                "Signing in is optional, but Botany and Finance need it, because they keep your keys on ChadHello's server. " +
+                    "The server never saves your name or email.",
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center
             )

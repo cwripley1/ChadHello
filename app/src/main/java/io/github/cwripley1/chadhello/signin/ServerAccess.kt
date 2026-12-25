@@ -1,0 +1,16 @@
+package io.github.cwripley1.chadhello.signin
+
+/** How many accounts ChadHello's server takes. It's set on the server, as MAX_USERS. */
+const val SERVER_ACCOUNTS = 5
+
+/**
+ * Why Botany and Finance can't use ChadHello's server right now, in words to show, or null when they can.
+ * Both keep the user's keys only there, so they need it. [name] is null for someone who skipped signing in.
+ */
+fun serverNeed(name: String?, expired: Boolean, hasSession: Boolean, full: Boolean): String? = when {
+    hasSession -> null
+    name == null -> "Sign in with Google on the Homes tab to use this. Your keys are kept encrypted on ChadHello's server, never on this phone."
+    expired -> "Your sign-in to ChadHello's server ran out. Sign in again on the Homes tab."
+    full -> "ChadHello's server is full. It takes $SERVER_ACCOUNTS accounts, and there's no room for yours yet."
+    else -> "ChadHello's server couldn't sign you in. On the Homes tab, sign out, then sign in with Google again."
+}
