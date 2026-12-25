@@ -155,6 +155,27 @@ class ScreenshotTest {
         capture("finance_locked", dark)
     }
 
+    private fun botanyNoKeys(dark: Boolean) {
+        theme(dark)
+        FakeServerReplies.nothingSetUp(server)
+        signedInWithSession("Test User")
+        compose.openApp(server = server)
+        tab("Botany").performClick()
+        compose.waitForText("Add a key")
+        capture("botany_no_keys", dark)
+    }
+
+    private fun botanyAddingKeys(dark: Boolean) {
+        theme(dark)
+        FakeServerReplies.nothingSetUp(server)
+        signedInWithSession("Test User")
+        compose.openApp(server = server)
+        tab("Botany").performClick()
+        compose.waitForText("Add a key").performClick()
+        compose.waitForText("Add your Pl@ntNet key")
+        capture("botany_adding_keys", dark)
+    }
+
     private fun botanySignedOut(dark: Boolean) {
         theme(dark)
         compose.openApp(server = server)
@@ -247,6 +268,10 @@ class ScreenshotTest {
     @Test fun financeEmptyDark() = financeEmpty(dark = true)
     @Test fun financeLockedLight() = financeLocked(dark = false)
     @Test fun financeLockedDark() = financeLocked(dark = true)
+    @Test fun botanyNoKeysLight() = botanyNoKeys(dark = false)
+    @Test fun botanyNoKeysDark() = botanyNoKeys(dark = true)
+    @Test fun botanyAddingKeysLight() = botanyAddingKeys(dark = false)
+    @Test fun botanyAddingKeysDark() = botanyAddingKeys(dark = true)
     @Test fun botanySignedOutLight() = botanySignedOut(dark = false)
     @Test fun botanySignedOutDark() = botanySignedOut(dark = true)
     @Test fun settingsConnectionsLight() = settingsConnections(dark = false)

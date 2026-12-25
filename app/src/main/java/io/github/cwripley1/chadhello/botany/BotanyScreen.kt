@@ -35,6 +35,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import io.github.cwripley1.chadhello.settings.AddKind
+import io.github.cwripley1.chadhello.settings.AddHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Surface
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Icon
@@ -115,6 +123,11 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
     var result by remember { mutableStateOf<PlantResult?>(null) }
     var sharing by remember { mutableStateOf(false) }
     var unreadable by remember { mutableStateOf(0) }
+    // The cards for adding keys, opened from the plus sheet or the Add a key button.
+    var showKeys by rememberSaveable { mutableStateOf(false) }
+    var tips by rememberSaveable { mutableStateOf(false) }
+    var notes by rememberSaveable { mutableStateOf(false) }
+    AddHandler(AddKind.PLANT_KEY) { showKeys = true }
 
     /** Deletes the phone's old copy of each key the server says it has. The server checked each one with its service. */
     suspend fun dropMovedKeys(onServer: Set<KeyService>) {
@@ -273,8 +286,8 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (needsServer != null) {
@@ -286,9 +299,20 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
         } else if (serverKeys == null) {
             Text(serverProblem ?: "Checking your server…", color = if (serverProblem == null) Color.Unspecified else MaterialTheme.colorScheme.error)
         } else {
-            if (saved.isEmpty()) Text("Find out what a plant is from photos of it. Works best with both keys: Pl@ntNet finds the closest matches and Claude picks one.")
-            else {
-                Text(
+            PhotoArea(
+                hasKeys = saved.isNotEmpty(),
+                progress = progress,
+                enabled = progress == null && !moving,
+                onChoose = {
+                    if (KeyService.CLAUDE in saved && !canLocate(context)) {
+                        permissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    } else openPicker()
+                },
+                onAddKey = { showKeys = true }
+            )
+            if (saved.isNotEmpty()) {
+                Folded(if (tips) "Hide which photos work best" else "Which photos work best", tips) { tips = !tips }
+                if (tips) Text(
                     "Take up to $MAX_PHOTOS_PER_PLANT photos of one plant, then choose them here:\n" +
                         "1. The whole plant\n" +
                         "2. A branch with leaves\n" +
@@ -297,20 +321,16 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
                         "5. A flower or fruit, if it has any",
                     Modifier.fillMaxWidth()
                 )
-                Button(
-                    enabled = progress == null && !moving,
-                    onClick = {
-                        if (KeyService.CLAUDE in saved && !canLocate(context)) {
-                            permissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                        } else openPicker()
-                    }
-                ) { Text(progress ?: "Choose photos") }
-                Text(
+                Folded(if (notes) "Hide where your photos are sent" else "Where your photos are sent", notes) { notes = !notes }
+                if (notes) Text(
                     "Sends the photos you choose, without their location, to " + destinations(saved) +
                         ". " + if (KeyService.CLAUDE in saved) "Claude also gets your current city and state as a hint." else "",
                     style = MaterialTheme.typography.bodySmall
                 )
                 place?.let { Text("Location hint: $it", style = MaterialTheme.typography.bodySmall) }
+                KeyService.entries.filter { it !in saved && it !in toMove }.forEach { missing ->
+                    if (!showKeys) TextButton(onClick = { showKeys = true }) { Text("Add your ${missing.label} key too") }
+                }
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (unreadable > 0) Text("Photos that couldn't be opened: $unreadable", color = MaterialTheme.colorScheme.error)
@@ -329,7 +349,7 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
                 )
             }
             if (toMove.isNotEmpty()) MoveKeysCard(toMove, busy = moving || progress != null, onMove = ::moveKeys, onRemove = ::removeOldKey)
-            KeyService.entries.filter { it !in saved && it !in toMove }.forEach { service ->
+            if (showKeys) KeyService.entries.filter { it !in saved && it !in toMove }.forEach { service ->
                 ApiKeyCard(service) { saveKey(service, it) }
             }
             if (KeyService.PLANTNET in saved) PlantNetCredit()
@@ -525,3 +545,33 @@ private fun PlantConnections(onServer: Set<KeyService>?, busy: Boolean, onRemove
         )
     }
 }
+
+/** The tab's main part: one big area for choosing photos, or, with no keys yet, for adding one. */
+@Composable
+private fun PhotoArea(hasKeys: Boolean, progress: String?, enabled: Boolean, onChoose: () -> Unit, onAddKey: () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(horizontal = 24.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(painterResource(R.drawable.ic_plant), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+            Text("What plant is this?", style = MaterialTheme.typography.titleLarge)
+            if (hasKeys) {
+                Text("Find out from photos of it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(enabled = enabled, onClick = onChoose) { Text(progress ?: "Choose photos") }
+            } else {
+                Text(
+                    "Find out what a plant is from photos of it. Works best with both keys: Pl@ntNet finds the closest matches and Claude picks one.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                Button(onClick = onAddKey) { Text("Add a key") }
+            }
+        }
+    }
+}
+
+/** A one-line button that opens or closes a note under it. */
+@Composable
+private fun Folded(label: String, open: Boolean, onClick: () -> Unit) =
+    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth().semantics { stateDescription = if (open) "Open" else "Closed" }) {
+        Text(label, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium)
+    }

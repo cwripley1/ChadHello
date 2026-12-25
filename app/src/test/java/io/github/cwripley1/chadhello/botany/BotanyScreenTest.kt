@@ -48,7 +48,33 @@ class BotanyScreenTest {
     fun aNewAccountAsksForKeys() {
         FakeServerReplies.nothingSetUp(server)
         openBotany()
+        compose.waitForText("What plant is this?").assertIsDisplayed()
+        compose.onNodeWithText("Add your Pl@ntNet key").assertDoesNotExist()
+        compose.waitForText("Add a key").performClick()
         compose.waitForText("Add your Pl@ntNet key").assertIsDisplayed()
+    }
+
+    @Test
+    fun theNotesOpenFromOneLineEach() {
+        FakeServerReplies.everythingSetUp(server)
+        openBotany()
+        compose.waitForText("Choose photos")
+        compose.onNodeWithText("The underside of a leaf", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Which photos work best").performClick()
+        compose.waitForText("The underside of a leaf", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Sends the photos you choose", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Where your photos are sent").performClick()
+        compose.waitForText("Sends the photos you choose", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun withOneKeyItOffersTheOther() {
+        FakeServerReplies.everythingSetUp(server)
+        server["GET /botany/keys"] = 200 to """{"plantnet":true,"claude":false}"""
+        openBotany()
+        compose.waitForText("Choose photos")
+        compose.waitForText("Add your Claude key too").performClick()
+        compose.waitForText("Add your Claude key").assertIsDisplayed()
     }
 
     @Test

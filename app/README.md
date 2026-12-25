@@ -68,6 +68,8 @@ Tapping a home shows its schools. `SchoolFinder.kt` picks one of these sources:
 
 ## Botany
 
+The tab is one photo area with Choose photos. With no keys yet, its Add a key button (or the plus sheet's Plant ID key) opens the cards for adding them, and the keys are listed and removed under Settings > Connections. The photo tips and where photos are sent fold behind one line each.
+
 Up to 5 photos of one plant go to two services. Pl@ntNet (`PlantNet.kt`) gives its top 3 species with reference photos. Claude Haiku 5.5 (`ClaudePlants.kt`) compares those with the user's photos and picks one, or none. Either works alone.
 
 **Through the server**
