@@ -7,10 +7,12 @@
   "preview_urls": false,
   "vars": {
     // Public, and the same web client ID the app uses.
-    "GOOGLE_CLIENT_ID": "1009095876547-o0gcu9ngarn3r1pice04ll99nfv7gt7r.apps.googleusercontent.com"
+    "GOOGLE_CLIENT_ID": "1009095876547-o0gcu9ngarn3r1pice04ll99nfv7gt7r.apps.googleusercontent.com",
+    // How many Google accounts the server keeps. Once it's full, new accounts are refused. See README.md.
+    "MAX_USERS": "5"
   },
-  // ALLOWED_SUBS is a Worker secret: the Google account IDs that may sign in, separated by commas.
-  // Without it, nobody can.
+  // ALLOWED_SUBS is a Worker secret: Google account IDs that always get in, even when the server is full,
+  // separated by commas.
   // TOKEN_KEYS is a Worker secret too: the keys that encrypt what the database holds. See README.md.
   "d1_databases": [
     {

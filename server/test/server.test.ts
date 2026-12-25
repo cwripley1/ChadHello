@@ -58,11 +58,11 @@ async function session(sub = "allowed-1") {
 
 const count = (table: string) => env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<number>("n");
 
-async function expectRefused(response: Response, status: number, error: string) {
+async function expectRefused(response: Response, status: number, error: string, left = { users: 0, sessions: 0 }) {
   expect(response.status).toBe(status);
   expect(await response.json()).toEqual({ error });
-  expect(await count("users")).toBe(0);
-  expect(await count("sessions")).toBe(0);
+  expect(await count("users")).toBe(left.users);
+  expect(await count("sessions")).toBe(left.sessions);
 }
 
 test("health check answers", async () => {
@@ -133,12 +133,54 @@ test("refuses a nonce that is too old", async () => {
   await expectRefused(await signIn(idToken), 401, "invalid_token");
 });
 
-test.each(["not-on-the-list", "allowed", "allowed-1, allowed-2", " "])("refuses a genuine account not on the list: %j", async (sub) => {
-  await expectRefused(await signIn(await sign(claims(await newNonce(), { sub }))), 403, "not_allowed");
+const subs = async () => (await env.DB.prepare("SELECT sub FROM users ORDER BY sub").all<{ sub: string }>()).results.map((row) => row.sub);
+const signInAs = async (sub: string) => signIn(await sign(claims(await newNonce(), { sub })));
+const fill = (count: number) =>
+  env.DB.batch(Array.from({ length: count }, (_, i) => env.DB.prepare("INSERT INTO users (sub, created_at) VALUES (?, 0)").bind(`friend-${i + 1}`)));
+
+test("any genuine account gets in while there's room", async () => {
+  for (const sub of ["not-on-the-list", "friend-a"]) expect((await signInAs(sub)).status).toBe(200);
+  expect(await subs()).toEqual(["friend-a", "not-on-the-list"]);
 });
 
-test("the second account on the list can sign in", async () => {
+test("refuses a new account once 5 are saved, and doesn't save it", async () => {
+  await fill(5);
+  await expectRefused(await signInAs("number-6"), 403, "server_full", { users: 5, sessions: 0 });
+  expect(await subs()).not.toContain("number-6");
+});
+
+test("an account already saved gets back in when the server is full", async () => {
+  await fill(5);
+  expect((await signInAs("friend-3")).status).toBe(200);
+});
+
+test("an account in ALLOWED_SUBS gets in even when the server is full", async () => {
+  await fill(5);
   await session("allowed-2");
+  expect(await subs()).toContain("allowed-2");
+});
+
+test("two new accounts signing in at once can't both take the last place", async () => {
+  await fill(4);
+  const tokens = await Promise.all(["late-a", "late-b"].map(async (sub) => sign(claims(await newNonce(), { sub }))));
+  const statuses = (await Promise.all(tokens.map((token) => signIn(token)))).map((response) => response.status);
+  expect(statuses.sort()).toEqual([200, 403]);
+  expect(await count("users")).toBe(5);
+});
+
+test("deleting an account frees its place", async () => {
+  await fill(4);
+  const mine = await session("friend-5");
+  await expectRefused(await signInAs("waiting"), 403, "server_full", { users: 5, sessions: 1 });
+  expect((await call("DELETE", "/me", { token: mine.token })).status).toBe(200);
+  expect((await signInAs("waiting")).status).toBe(200);
+});
+
+test("deleting someone's row in the database ends their sessions at once", async () => {
+  const theirs = await session("friend-x");
+  await env.DB.prepare("DELETE FROM users WHERE sub = 'friend-x'").run();
+  expect(await count("sessions")).toBe(0);
+  expect((await call("DELETE", "/me", { token: theirs.token })).status).toBe(401);
 });
 
 test.each([["not JSON", "hello"], ["null", "null"], ["no token", {}], ["a number", { idToken: 5 }], ["too long", { idToken: "x".repeat(20_000) }]])(

@@ -7,7 +7,7 @@ A small Cloudflare Worker that checks Google sign-ins, remembers who is signed i
 1. The app asks for a one-time code: `POST /auth/nonce`.
 2. Google puts that code inside a signed ID token.
 3. The app sends the token to `POST /auth/google`.
-4. The server checks the token, the code and the allowed list, then returns a session token that lasts 30 days.
+4. The server checks the token and the code, and that there's room for the account (see [Who can sign in](#who-can-sign-in)), then returns a session token that lasts 30 days.
 
 ## Endpoints
 
@@ -34,7 +34,7 @@ A small Cloudflare Worker that checks Google sign-ins, remembers who is signed i
 | `POST /botany/claude/identify` | Asks Claude which plant the photos show, with your key |
 | `POST /botany/claude/pick` | Asks Claude which of Pl@ntNet's choices the photos show |
 
-`DELETE /me` and everything under `/plaid/` and `/botany/` need a session. The Plaid and Botany ones also need you to still be on the allowed list. Test (Sandbox) and real (Production) banks each use their own keys, and a token's own prefix says which it is.
+`DELETE /me` and everything under `/plaid/` and `/botany/` need a session. Test (Sandbox) and real (Production) banks each use their own keys, and a token's own prefix says which it is.
 
 ## Banks
 
@@ -94,7 +94,13 @@ TEST_PLAID_SECRET=
 
 ## Who can sign in
 
-Only the Google account IDs in the `ALLOWED_SUBS` Worker secret, separated by commas. If it's missing, nobody can. This doesn't affect signing in to the app itself.
+Up to 5 Google accounts, each with its own keys, banks and Botany keys. Nobody can see or use anyone else's.
+
+- **Any genuine Google account gets in while there's room.** The limit is `MAX_USERS` in `wrangler.jsonc`. It's a guardrail so strangers can't pile in, not a list to keep up.
+- **Once it's full, a new account is refused** with 403 `server_full`. Accounts already saved always get back in.
+- **Accounts in the `ALLOWED_SUBS` Worker secret always get in,** even when it's full, so the owner can't be locked out. Separate them with commas. They count toward the limit.
+- **To free a place,** the person deletes their data with `DELETE /me`, or the owner deletes their row in the Cloudflare dashboard's D1 console: `DELETE FROM users WHERE sub = '<their sub>';`. That deletes their keys, banks and sessions with it, and locks them out at once. It doesn't end Plaid's access to their banks, so ask them to remove their banks first.
+- This doesn't affect signing in to the app itself.
 
 ## Encryption key
 
@@ -117,6 +123,7 @@ $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create
 - Pl@ntNet takes its key in the address, so never log an address or an error that could hold one.
 - Store only the hash of a session token.
 - Store only Google's account ID (`sub`) for a person, never a name or email.
+- Every query on a person's data is tied to their `sub`, and their keys and tokens are encrypted with it, so a row copied to someone else can't be decrypted.
 - Never log a token, or an error message that could hold one.
 
 ## Deployment

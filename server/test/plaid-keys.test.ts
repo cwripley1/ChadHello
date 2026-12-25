@@ -98,13 +98,29 @@ test("needs a session", async () => {
   expect(plaidCalls).toHaveLength(0);
 });
 
-test("someone taken off the allowed list is locked out at once, but can still delete their data", async () => {
+test("ALLOWED_SUBS no longer decides who can use a session", async () => {
+  const token = await signIn("friend-1");
+  await expectReply(await put(token, keys, { ALLOWED_SUBS: "" }), 200, { ok: true });
+});
+
+test("each person sees and replaces only their own keys", async () => {
+  const mine = await signIn();
+  await put(mine);
+  const friend = await signIn("friend-1");
+  await expectReply(await get(friend), 200, { sandbox: false, production: false });
+  const theirs = { environment: "sandbox", clientId: "fr1end".repeat(4), secret: "fr1ends3cret".repeat(3) };
+  await expectReply(await put(friend, theirs), 200, { ok: true });
+  expect(await loadPlaidKeys(env, "allowed-1", "sandbox")).toEqual({ clientId, secret });
+  expect(await loadPlaidKeys(env, "friend-1", "sandbox")).toEqual({ clientId: theirs.clientId, secret: theirs.secret });
+  await expectReply(await get(mine), 200, { sandbox: true, production: false });
+});
+
+test("someone whose account is deleted is locked out at once", async () => {
   const token = await signIn();
   await put(token);
-  const changes = { ALLOWED_SUBS: "allowed-2" };
-  await expectReply(await get(token, changes), 401, { error: "signed_out" });
-  await expectReply(await put(token, keys, changes), 401, { error: "signed_out" });
-  await expectReply(await call("DELETE", "/me", token, undefined, changes), 200, { ok: true });
+  await env.DB.prepare("DELETE FROM users WHERE sub = 'allowed-1'").run();
+  await expectReply(await get(token), 401, { error: "signed_out" });
+  await expectReply(await put(token), 401, { error: "signed_out" });
   expect(await rows()).toHaveLength(0);
 });
 
