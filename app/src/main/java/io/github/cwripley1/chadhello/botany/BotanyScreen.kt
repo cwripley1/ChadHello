@@ -35,6 +35,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -47,6 +50,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.github.cwripley1.chadhello.homes.currentCity
 import io.github.cwripley1.chadhello.shared.ApiKeyCard
+import io.github.cwripley1.chadhello.R
+import io.github.cwripley1.chadhello.settings.LocalAppHub
+import io.github.cwripley1.chadhello.settings.SettingsContent
+import io.github.cwripley1.chadhello.settings.SettingsPart
+import io.github.cwripley1.chadhello.settings.rowColors
 import io.github.cwripley1.chadhello.shared.KeyService
 import io.github.cwripley1.chadhello.shared.OldPhoneKeys
 import io.github.cwripley1.chadhello.shared.ServiceException
@@ -177,6 +185,11 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
     fun removeOldKey(service: KeyService) = change {
         withContext(Dispatchers.IO) { oldKeys.clear(service) }
         phoneKeys = phoneKeys.orEmpty() - service
+    }
+
+    // What Settings shows under Connections: each plant ID key and whether the server has it.
+    SettingsContent(SettingsPart.PLANT_CONNECTIONS) {
+        PlantConnections(if (needsServer == null) serverKeys else null, busy = moving || progress != null, onRemove = ::removeKey)
     }
 
     fun shareReport(report: PlantResult) {
@@ -318,11 +331,6 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
             if (toMove.isNotEmpty()) MoveKeysCard(toMove, busy = moving || progress != null, onMove = ::moveKeys, onRemove = ::removeOldKey)
             KeyService.entries.filter { it !in saved && it !in toMove }.forEach { service ->
                 ApiKeyCard(service) { saveKey(service, it) }
-            }
-            KeyService.entries.filter { it in saved }.forEach { service ->
-                TextButton(enabled = progress == null && !moving, onClick = { removeKey(service) }) {
-                    Text("Remove ${service.label} key from your server")
-                }
             }
             if (KeyService.PLANTNET in saved) PlantNetCredit()
         }
@@ -494,4 +502,26 @@ private fun PlantNetCredit() {
         style = MaterialTheme.typography.labelSmall
     )
     TextButton(onClick = { uriHandler.openUri(PLANTNET_SITE) }) { Text("Open Pl@ntNet") }
+}
+
+/** Settings' rows for the Pl@ntNet and Claude keys. [onServer] is null until the server says which keys it has. */
+@Composable
+private fun PlantConnections(onServer: Set<KeyService>?, busy: Boolean, onRemove: (KeyService) -> Unit) {
+    val hub = LocalAppHub.current
+    KeyService.entries.forEach { service ->
+        val saved = onServer?.contains(service)
+        ListItem(
+            headlineContent = { Text(service.label) },
+            supportingContent = { Text(when (saved) { true -> "Key saved on your server"; false -> "Not added"; null -> "Sign in to see it" }) },
+            leadingContent = { Icon(painterResource(R.drawable.ic_plant), contentDescription = null) },
+            trailingContent = {
+                when (saved) {
+                    true -> TextButton(enabled = !busy, onClick = { onRemove(service) }) { Text("Remove") }
+                    false -> TextButton(enabled = !busy, onClick = { hub.adding = true }) { Text("Add") }
+                    null -> Unit
+                }
+            },
+            colors = rowColors()
+        )
+    }
 }

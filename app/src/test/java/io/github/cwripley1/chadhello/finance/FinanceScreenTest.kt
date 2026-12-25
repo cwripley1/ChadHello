@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.cwripley1.chadhello.shared.FakeChadHelloServer
@@ -63,7 +64,12 @@ class FinanceScreenTest {
         FakeServerReplies.nothingSetUp(server)
         openFinance()
         compose.waitForText("All your accounts in one place. The app can't move money.").assertIsDisplayed()
-        compose.waitForText("Step 1 of 5")
+        compose.onNodeWithText("Step 1 of 5").assertDoesNotExist()
+        compose.waitForText("Add a bank").performClick()
+        compose.waitForText("Bank or card").performClick()
+        compose.waitForText("Step 1 of 5").assertIsDisplayed()
+        compose.onNodeWithText("Close").performClick()
+        compose.waitForText("Add a bank").assertIsDisplayed()
     }
 
     @Test

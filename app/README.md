@@ -2,7 +2,7 @@
 
 The code is in `src/main/java/io/github/cwripley1/chadhello/`, in one folder per part of the app: `homes`, `botany`, `finance`, `signin`, `update` (updates and sharing), and `shared` (encryption, API keys and errors used by more than one part). Tests sit in the matching folders under `src/test/`.
 
-`MainActivity.kt` opens `signin/AppStart.kt`, the sign-in screen, then `AppScreen.kt`, which holds the three tabs: Homes (`homes/NearestHomeScreen.kt`), Botany (`botany/BotanyScreen.kt`) and Finance (`finance/FinanceScreen.kt`). Each tab has a top bar with its name and a gear that opens `settings/SettingsScreen.kt` (the account and the app). Colors, type and shapes are in `ui/theme/`; screens use those and never pick their own colors.
+`MainActivity.kt` opens `signin/AppStart.kt`, the sign-in screen, then `AppScreen.kt`, which holds the three tabs: Homes (`homes/NearestHomeScreen.kt`), Botany (`botany/BotanyScreen.kt`) and Finance (`finance/FinanceScreen.kt`). Each tab has a top bar with its name and a gear that opens `settings/SettingsScreen.kt`: the account, Connections (Plaid keys, each bank, Pl@ntNet and Claude), Finance's options and the app. The plus sheet (`settings/AddSheet.kt`) adds a bank, a brokerage or a plant ID key. Finance and Botany fill in their Settings rows and handle the sheet's choices through `settings/AppHub.kt`, because they hold the data and actions behind them. When Plaid keys are missing, adding a bank opens the Plaid setup steps in the Finance tab. Colors, type and shapes are in `ui/theme/`; screens use those and never pick their own colors.
 
 ## Keys and saved data
 

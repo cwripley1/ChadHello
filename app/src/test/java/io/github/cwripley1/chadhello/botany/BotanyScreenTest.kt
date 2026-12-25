@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.cwripley1.chadhello.shared.FakeChadHelloServer
@@ -40,7 +41,7 @@ class BotanyScreenTest {
         FakeServerReplies.everythingSetUp(server)
         openBotany()
         compose.waitForText("Choose photos").assertIsDisplayed()
-        compose.waitForText("Remove Claude key from your server").assertExists()
+        compose.onNodeWithText("Remove Claude key from your server").assertDoesNotExist()
     }
 
     @Test

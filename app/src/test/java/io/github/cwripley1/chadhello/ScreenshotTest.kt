@@ -11,8 +11,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.cwripley1.chadhello.finance.FinanceLock
 import io.github.cwripley1.chadhello.finance.relockFinance
 import io.github.cwripley1.chadhello.shared.FakeChadHelloServer
@@ -135,6 +137,41 @@ class ScreenshotTest {
         capture(if (signedIn) "settings_signed_in" else "settings_signed_out", dark)
     }
 
+    private fun settingsConnections(dark: Boolean) {
+        FinanceLock.unlock()
+        openSetUp(dark)
+        compose.waitForText(FakeServerReplies.BANK_NAME, substring = true)
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.waitForText("Fake test bank")
+        capture("settings_connections", dark)
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun addSheet(dark: Boolean) {
+        theme(dark)
+        FakeServerReplies.nothingSetUp(server)
+        signedInWithSession("Test User")
+        compose.openApp(server = server)
+        tab("Finance").performClick()
+        compose.waitForText("Add a bank").performClick()
+        compose.waitForText("Bank or card")
+        compose.waitForIdle()
+        // The sheet is a window of its own, so this takes the whole screen.
+        captureScreenRoboImage("src/test/screenshots/add_sheet_${if (dark) "dark" else "light"}.png", options)
+    }
+
+    private fun plaidSetup(dark: Boolean) {
+        theme(dark)
+        FakeServerReplies.nothingSetUp(server)
+        signedInWithSession("Test User")
+        compose.openApp(server = server)
+        tab("Finance").performClick()
+        compose.waitForText("Add a bank").performClick()
+        compose.waitForText("Bank or card").performClick()
+        compose.waitForText("Step 1 of 5")
+        capture("plaid_setup", dark)
+    }
+
     private fun homesTyping(dark: Boolean) {
         theme(dark)
         signedInBefore("Test User")
@@ -167,6 +204,12 @@ class ScreenshotTest {
     @Test fun financeLockedDark() = financeLocked(dark = true)
     @Test fun botanySignedOutLight() = botanySignedOut(dark = false)
     @Test fun botanySignedOutDark() = botanySignedOut(dark = true)
+    @Test fun settingsConnectionsLight() = settingsConnections(dark = false)
+    @Test fun settingsConnectionsDark() = settingsConnections(dark = true)
+    @Test fun addSheetLight() = addSheet(dark = false)
+    @Test fun addSheetDark() = addSheet(dark = true)
+    @Test fun plaidSetupLight() = plaidSetup(dark = false)
+    @Test fun plaidSetupDark() = plaidSetup(dark = true)
     @Test fun homesTypingLight() = homesTyping(dark = false)
     @Test fun homesTypingDark() = homesTyping(dark = true)
     @Test fun homesResultLight() = homesResult(dark = false)
