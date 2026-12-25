@@ -262,7 +262,6 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Botany", style = MaterialTheme.typography.displayMedium)
         if (needsServer != null) {
             Text("Find out what a plant is from photos of it.")
             Text(needsServer, color = MaterialTheme.colorScheme.error)

@@ -2,6 +2,7 @@ package io.github.cwripley1.chadhello.signin
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,6 +35,8 @@ class SignInScreenTest {
         compose.onNodeWithText("Skip for now").performClick()
         compose.onNodeWithText("Hello!").assertIsDisplayed()
         compose.onNodeWithText("Sign in with Google").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Not signed in").assertIsDisplayed()
         compose.onNodeWithText("Sign out").assertDoesNotExist()
     }
 
@@ -43,8 +46,9 @@ class SignInScreenTest {
         compose.openApp(google)
         compose.onNodeWithText("Sign in with Google").performClick()
         compose.waitForText("Hello Test User!").assertIsDisplayed()
-        compose.onNodeWithText("Sign out").assertIsDisplayed()
         compose.onNodeWithText("Sign in with Google").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Sign out").assertIsDisplayed()
         assertEquals(1, google.signIns)
     }
 
@@ -61,6 +65,8 @@ class SignInScreenTest {
         val google = FakeGoogleAccount()
         compose.openApp(google)
         compose.onNodeWithText("Sign in with Google").performClick()
+        compose.waitForText("Hello Test User!")
+        compose.onNodeWithContentDescription("Settings").performClick()
         compose.waitForText("Sign out").performClick()
         compose.waitForText("Welcome to ChadHello").assertIsDisplayed()
         compose.waitUntil(timeoutMillis = 5_000) { google.signOuts == 1 }
@@ -81,6 +87,8 @@ class SignInScreenTest {
         compose.openApp()
         compose.onNodeWithText("Your sign-in has expired. Please sign in again.").assertIsDisplayed()
         compose.onNodeWithText("Sign in with Google").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Your sign-in has expired").assertIsDisplayed()
         compose.onNodeWithText("Sign out").assertIsDisplayed()
     }
 }

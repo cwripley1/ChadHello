@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -86,6 +87,16 @@ class ScreenshotTest {
         capture("finance", dark)
     }
 
+    private fun settings(dark: Boolean, signedIn: Boolean) {
+        theme(dark)
+        if (signedIn) signedInBefore("Test User")
+        compose.openApp()
+        if (!signedIn) compose.onNodeWithText("Skip for now").performClick()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.waitForText(if (signedIn) "Sign out" else "Not signed in")
+        capture(if (signedIn) "settings_signed_in" else "settings_signed_out", dark)
+    }
+
     @Test fun signInLight() = signInScreen(dark = false)
     @Test fun signInDark() = signInScreen(dark = true)
     @Test fun homesSignedOutLight() = homesSignedOut(dark = false)
@@ -96,4 +107,8 @@ class ScreenshotTest {
     @Test fun botanyDark() = botany(dark = true)
     @Test fun financeLight() = finance(dark = false)
     @Test fun financeDark() = finance(dark = true)
+    @Test fun settingsSignedInLight() = settings(dark = false, signedIn = true)
+    @Test fun settingsSignedInDark() = settings(dark = true, signedIn = true)
+    @Test fun settingsSignedOutLight() = settings(dark = false, signedIn = false)
+    @Test fun settingsSignedOutDark() = settings(dark = true, signedIn = false)
 }

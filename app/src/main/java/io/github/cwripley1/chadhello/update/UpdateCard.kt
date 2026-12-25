@@ -25,15 +25,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Checks GitHub when the app opens and offers a newer release. Shows nothing when there isn't one. */
+/** Checks GitHub once when the app opens. Null until a newer release is found, and when there isn't one. */
 @Composable
-fun UpdateCard(modifier: Modifier = Modifier) {
+fun rememberAppUpdate(): AppUpdate? {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var update by remember { mutableStateOf<AppUpdate?>(null) }
-    var installing by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-
     LaunchedEffect(Unit) {
         try {
             update = findUpdate(context)
@@ -43,6 +39,16 @@ fun UpdateCard(modifier: Modifier = Modifier) {
             // Offline or GitHub is busy. The next launch checks again.
         }
     }
+    return update
+}
+
+/** Offers [update], a newer release. Shows nothing when it's null. */
+@Composable
+fun UpdateCard(update: AppUpdate?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var installing by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
 
     fun install(available: AppUpdate) {
         message = null

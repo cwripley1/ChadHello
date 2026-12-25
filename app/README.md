@@ -2,7 +2,7 @@
 
 The code is in `src/main/java/io/github/cwripley1/chadhello/`, in one folder per part of the app: `homes`, `botany`, `finance`, `signin`, `update` (updates and sharing), and `shared` (encryption, API keys and errors used by more than one part). Tests sit in the matching folders under `src/test/`.
 
-`MainActivity.kt` opens `signin/AppStart.kt`, the sign-in screen, then `AppScreen.kt`, which holds the three tabs: Homes (`homes/NearestHomeScreen.kt`), Botany (`botany/BotanyScreen.kt`) and Finance (`finance/FinanceScreen.kt`).
+`MainActivity.kt` opens `signin/AppStart.kt`, the sign-in screen, then `AppScreen.kt`, which holds the three tabs: Homes (`homes/NearestHomeScreen.kt`), Botany (`botany/BotanyScreen.kt`) and Finance (`finance/FinanceScreen.kt`). Each tab has a top bar with its name and a gear that opens `settings/SettingsScreen.kt` (the account and the app). Colors, type and shapes are in `ui/theme/`; screens use those and never pick their own colors.
 
 ## Keys and saved data
 
@@ -111,7 +111,7 @@ Every step is safe to repeat, because the server saves each bank once. Remove th
 
 ## Updates and sharing
 
-`AppUpdate.kt` looks for a newer GitHub release at launch, and `UpdateCard.kt` shows the button. Only the released app checks. Obtainium can install updates too. `ShareApp.kt` copies the download link.
+`AppUpdate.kt` looks for a newer GitHub release at launch, and `UpdateCard.kt` shows it in Settings, with a dot on the gear while one is waiting. Only the released app checks. Obtainium can install updates too. `ShareApp.kt` copies the download link.
 
 ## Screen tests
 
@@ -122,7 +122,7 @@ Screen tests open the app's real screens on the computer, tap through them and c
 - **Android's Keystore is fake too.** `FakeAndroidKeyStore` keeps made-up keys in memory, so anything that encrypts with `PhoneCipher` works.
 - **Never use a real account, key, bank or network** in a screen test. Anything that would reach a server needs a fake first.
 - **Wait for background work** with `waitForText()` after signing in, signing out or opening Finance, because saving and loading run off the main thread.
-- Tabs share names with their screens' headings, so `AppScreenTest` finds a tab by its role.
+- Tabs share names with the top bar's title, so `AppScreenTest` finds a tab by its role.
 - `src/test/resources/robolectric.properties` sets a phone-sized screen and the Android version the tests run on. Raise it once Robolectric supports the app's `targetSdk`.
 
 What still needs a phone: real Google sign-in, real banks and outside services, the camera, real location, and updating over an older version.
