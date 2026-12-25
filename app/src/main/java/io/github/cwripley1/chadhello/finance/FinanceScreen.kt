@@ -22,6 +22,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +41,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
@@ -51,6 +55,13 @@ import com.plaid.link.Plaid
 import com.plaid.link.configuration.linkTokenConfiguration
 import com.plaid.link.result.LinkExit
 import com.plaid.link.result.LinkSuccess
+import io.github.cwripley1.chadhello.R
+import io.github.cwripley1.chadhello.settings.AddHandler
+import io.github.cwripley1.chadhello.settings.AddKind
+import io.github.cwripley1.chadhello.settings.LocalAppHub
+import io.github.cwripley1.chadhello.settings.SettingsContent
+import io.github.cwripley1.chadhello.settings.SettingsPart
+import io.github.cwripley1.chadhello.settings.rowColors
 import io.github.cwripley1.chadhello.shared.ServiceException
 import io.github.cwripley1.chadhello.signin.AccountStore
 import io.github.cwripley1.chadhello.signin.LocalServerAddress
@@ -107,6 +118,10 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
     var dialog by remember { mutableStateOf<Dialog?>(null) }
     // Survives Android closing the app while the user is at their bank.
     var signingIn by rememberSaveable { mutableStateOf<String?>(null) }
+    // The Plaid setup steps, opened from the plus sheet while keys are missing.
+    var setupOpen by rememberSaveable { mutableStateOf(false) }
+    val hub = LocalAppHub.current
+    val uriHandler = LocalUriHandler.current
 
     // Compose can keep an old copy of a button's action, so the functions below read these when they run, not when they're drawn.
     val signedIn by rememberUpdatedState(hasSession)
@@ -315,9 +330,32 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
                     Text("Your accounts are locked.")
                     Button(onClick = ::unlock) { Text("Unlock") }
                 }
+                setupOpen && setupStep(saved) != SetupStep.DONE -> {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Set up Plaid", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                        TextButton(onClick = { setupOpen = false }) { Text("Close") }
+                    }
+                    Small("All your accounts in one place. The app can't move money.")
+                    PlaidSetup(
+                        saved, busy,
+                        SetupActions(
+                            hasAccount = { run { state = store.update { it.copy(hasAccount = true) } } },
+                            saveKeys = ::saveKeys,
+                            checkPackage = {
+                                run {
+                                    serverFor(saved.environment).startLink(LinkKind.BANK)
+                                    state = store.update { it.copy(packageReady = true) }
+                                }
+                            },
+                            linkSandbox = { askToLink(LinkKind.BANK) },
+                            skipSandbox = { run { state = store.update { it.copy(sandboxDone = true) } } }
+                        )
+                    )
+                }
                 else -> {
-                    if (banks.isEmpty() && setupStep(saved) != SetupStep.DONE) {
+                    if (banks.isEmpty()) {
                         Text("All your accounts in one place. The app can't move money.")
+                        Button(enabled = !busy, onClick = { hub.adding = true }) { Text("Add a bank") }
                     }
                     if (saved.environment == PlaidEnvironment.SANDBOX && banks.isNotEmpty()) {
                         Text("Test mode: all of this is fake", color = MaterialTheme.colorScheme.primary)
@@ -341,34 +379,46 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
                         onMove = { dialog = Dialog.ConfirmMove(saved.environment) },
                         onDelete = { dialog = Dialog.ConfirmDeleteCopy(saved.environment) }
                     )
-                    if (saved.packageReady && saved.hasKeys(saved.environment) && setupStep(saved) != SetupStep.SANDBOX) {
-                        LinkCard(saved, busy, ::askToLink)
-                    }
-                    PlaidSetup(
-                        saved, busy,
-                        SetupActions(
-                            hasAccount = { run { state = store.update { it.copy(hasAccount = true) } } },
-                            saveKeys = ::saveKeys,
-                            checkPackage = {
-                                run {
-                                    serverFor(saved.environment).startLink(LinkKind.BANK)
-                                    state = store.update { it.copy(packageReady = true) }
-                                }
-                            },
-                            linkSandbox = { askToLink(LinkKind.BANK) },
-                            skipSandbox = { run { state = store.update { it.copy(sandboxDone = true) } } }
-                        )
-                    )
                     if (banks.isNotEmpty()) TransactionsCard(banks.mapNotNull { data[it.id] })
-                    if (setupStep(saved) != SetupStep.ACCOUNT) {
-                        OptionsCard(
+                    if (setupStep(saved) != SetupStep.ACCOUNT) SettingsContent(SettingsPart.FINANCE) {
+                        FinanceOptions(
                             saved, busy,
                             onSwitch = { environment -> run { state = store.update { it.copy(environment = environment) } } },
+                            onMissingBank = { uriHandler.openUri(MISSING_BANK_PAGE) },
                             onOpenBackup = { openLauncher.launch(arrayOf("*/*")) },
                             onStartOver = { dialog = Dialog.ConfirmStartOver }
                         )
                     }
                 }
+            }
+        }
+    }
+
+    // What Settings shows under Connections: Plaid's keys and each bank.
+    state?.let { saved ->
+        SettingsContent(SettingsPart.BANK_CONNECTIONS) {
+            BankConnections(
+                saved, banks, data, busy, open = open && hasSession,
+                onAdd = { hub.adding = true },
+                onUnlock = ::unlock,
+                onRemove = { dialog = Dialog.ConfirmRemove(it) }
+            )
+        }
+    }
+    LaunchedEffect(state?.environment, state?.productionLinks) {
+        val saved = state ?: return@LaunchedEffect
+        hub.bankHint = if (saved.environment == PlaidEnvironment.PRODUCTION) "${saved.productionLinks} of $TRIAL_LINKS real bank links used"
+        else "Test mode: log in to a fake bank with user_good and pass_good. The code is 1234."
+    }
+    for (kind in listOf(AddKind.BANK to LinkKind.BANK, AddKind.BROKERAGE to LinkKind.BROKERAGE)) {
+        AddHandler(kind.first) {
+            val saved = state
+            when {
+                saved == null -> Unit
+                needsServer != null -> problem = needsServer
+                !open -> unlock()
+                saved.packageReady && saved.hasKeys(saved.environment) && setupStep(saved) != SetupStep.SANDBOX -> askToLink(kind.second)
+                else -> setupOpen = true
             }
         }
     }
@@ -602,21 +652,6 @@ private fun TransactionsCard(data: List<BankData>) {
     }
 }
 
-@Composable
-private fun LinkCard(state: FinanceState, busy: Boolean, onLink: (LinkKind) -> Unit) {
-    val uriHandler = LocalUriHandler.current
-    val real = state.environment == PlaidEnvironment.PRODUCTION
-    SectionCard(if (real) "Link an account" else "Link a fake account") {
-        LinkKind.entries.forEach { kind ->
-            Button(enabled = !busy, onClick = { onLink(kind) }, modifier = Modifier.fillMaxWidth()) { Text(kind.label) }
-        }
-        if (real) {
-            Small("${state.productionLinks} of $TRIAL_LINKS real links used")
-            TextButton(onClick = { uriHandler.openUri(MISSING_BANK_PAGE) }) { Text("Check a missing bank") }
-        } else Small("Log in with user_good and pass_good. The code is 1234.")
-    }
-}
-
 /** Offers to move what an older version kept on this phone to the server, then to delete the phone's copy. */
 @Composable
 private fun MoveCard(state: FinanceState, busy: Boolean, onMove: () -> Unit, onDelete: () -> Unit) {
@@ -641,24 +676,80 @@ private fun MoveCard(state: FinanceState, busy: Boolean, onMove: () -> Unit, onD
     }
 }
 
+/** Finance's options, in Settings. */
 @Composable
-private fun OptionsCard(
+private fun FinanceOptions(
     state: FinanceState,
     busy: Boolean,
     onSwitch: (PlaidEnvironment) -> Unit,
+    onMissingBank: () -> Unit,
     onOpenBackup: () -> Unit,
     onStartOver: () -> Unit
 ) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    SectionCard("Options ${arrow(open)}", onTitle = { open = !open }) {
-        if (!open) return@SectionCard
-        TextButton(enabled = !busy, onClick = onOpenBackup) { Text("Restore an old backup") }
-        PlaidEnvironment.entries.filter { it != state.environment && state.hasKeys(it) }.forEach {
-            TextButton(enabled = !busy, onClick = { onSwitch(it) }) {
-                Text(if (it == PlaidEnvironment.SANDBOX) "Switch to fake banks" else "Switch to real banks")
-            }
-        }
-        TextButton(enabled = !busy, onClick = onStartOver) { Text("Erase Finance on this phone") }
+    PlaidEnvironment.entries.filter { it != state.environment && state.hasKeys(it) }.forEach {
+        OptionRow(if (it == PlaidEnvironment.SANDBOX) "Switch to fake banks" else "Switch to real banks", busy) { onSwitch(it) }
+    }
+    if (state.environment == PlaidEnvironment.PRODUCTION) OptionRow("Check a missing bank", busy, onClick = onMissingBank)
+    OptionRow("Restore an old backup", busy, onClick = onOpenBackup)
+    OptionRow("Erase Finance on this phone", busy, danger = true, onClick = onStartOver)
+}
+
+@Composable
+private fun OptionRow(text: String, busy: Boolean, danger: Boolean = false, onClick: () -> Unit) = ListItem(
+    headlineContent = { Text(text, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) },
+    colors = rowColors(),
+    modifier = Modifier.clickable(enabled = !busy, onClick = onClick)
+)
+
+/** Settings' rows for Plaid's keys and each bank. Banks show only while Finance is unlocked. */
+@Composable
+private fun BankConnections(
+    state: FinanceState,
+    banks: List<ShownBank>,
+    data: Map<String, BankData>,
+    busy: Boolean,
+    open: Boolean,
+    onAdd: () -> Unit,
+    onUnlock: () -> Unit,
+    onRemove: (ShownBank) -> Unit
+) {
+    val kinds = listOfNotNull(
+        "real".takeIf { PlaidEnvironment.PRODUCTION in state.serverKeys },
+        "test".takeIf { PlaidEnvironment.SANDBOX in state.serverKeys }
+    )
+    ListItem(
+        headlineContent = { Text("Plaid keys") },
+        supportingContent = { Text(if (kinds.isEmpty()) "Not added" else kinds.joinToString(" and ").replaceFirstChar { it.uppercase() } + " banks") },
+        leadingContent = { Icon(painterResource(R.drawable.ic_key), contentDescription = null) },
+        trailingContent = { if (kinds.isEmpty()) TextButton(enabled = !busy, onClick = onAdd) { Text("Add") } },
+        colors = rowColors()
+    )
+    if (!open) {
+        if (state.serverKeys.isNotEmpty()) ListItem(
+            headlineContent = { Text("Banks") },
+            supportingContent = { Text("Unlock Finance to see them") },
+            leadingContent = { Icon(painterResource(R.drawable.ic_bank), contentDescription = null) },
+            trailingContent = { TextButton(onClick = onUnlock) { Text("Unlock") } },
+            colors = rowColors()
+        )
+        return
+    }
+    banks.forEach { bank ->
+        ListItem(
+            headlineContent = { Text(bank.name) },
+            supportingContent = {
+                Text(
+                    when {
+                        data[bank.id]?.needsSignIn == true -> "Needs you to sign in again"
+                        bank.environment == PlaidEnvironment.SANDBOX -> "Fake test bank"
+                        else -> "Connected"
+                    }
+                )
+            },
+            leadingContent = { Icon(painterResource(R.drawable.ic_bank), contentDescription = null) },
+            trailingContent = { TextButton(enabled = !busy, onClick = { onRemove(bank) }) { Text("Remove") } },
+            colors = rowColors()
+        )
     }
 }
 

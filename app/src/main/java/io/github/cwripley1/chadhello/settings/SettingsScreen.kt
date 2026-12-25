@@ -1,5 +1,6 @@
 package io.github.cwripley1.chadhello.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -33,7 +34,8 @@ import io.github.cwripley1.chadhello.update.ShareAppButton
 import io.github.cwripley1.chadhello.update.UpdateCard
 
 /**
- * Everything that isn't a tab's main job: the account, and the app itself.
+ * Everything that isn't a tab's main job: the account, every connection, Finance's options and the app itself.
+ * The tabs fill in their connections and options through [LocalAppHub].
  * [update] is a newer release, or null when there isn't one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,17 +75,33 @@ fun SettingsScreen(
                         headlineContent = { Text(name) },
                         supportingContent = { Text(if (expired) "Your sign-in has expired" else "Signed in with Google") },
                         trailingContent = { TextButton(onClick = onSignOut) { Text("Sign out") } },
-                        colors = clear()
+                        colors = rowColors()
                     )
                 }
                 if (name == null || expired) {
                     ListItem(
                         headlineContent = { Text(if (name == null) "Not signed in" else "Sign in again") },
                         supportingContent = { Text("Botany and Finance need it, because they keep your keys on ChadHello's server.") },
-                        colors = clear()
+                        colors = rowColors()
                     )
                     SignInButton(onSignedIn, Modifier.fillMaxWidth().padding(bottom = 12.dp))
                 }
+            }
+            val hub = LocalAppHub.current
+            Heading("Connections")
+            Group {
+                hub.parts[SettingsPart.BANK_CONNECTIONS]?.invoke()
+                hub.parts[SettingsPart.PLANT_CONNECTIONS]?.invoke()
+                ListItem(
+                    headlineContent = { Text("Add a connection") },
+                    leadingContent = { Icon(painterResource(R.drawable.ic_add), contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    colors = rowColors(),
+                    modifier = Modifier.clickable { hub.adding = true }
+                )
+            }
+            hub.parts[SettingsPart.FINANCE]?.let { finance ->
+                Heading("Finance")
+                Group { finance() }
             }
             Heading("App")
             UpdateCard(update)
@@ -92,7 +110,7 @@ fun SettingsScreen(
                     headlineContent = { Text("Download link") },
                     supportingContent = { Text("Always gets the newest version") },
                     trailingContent = { ShareAppButton() },
-                    colors = clear()
+                    colors = rowColors()
                 )
             }
         }
@@ -110,5 +128,6 @@ private fun Group(content: @Composable () -> Unit) {
     }
 }
 
+/** Rows in a Settings group sit on the group's own color. */
 @Composable
-private fun clear() = ListItemDefaults.colors(containerColor = Color.Transparent)
+fun rowColors() = ListItemDefaults.colors(containerColor = Color.Transparent)

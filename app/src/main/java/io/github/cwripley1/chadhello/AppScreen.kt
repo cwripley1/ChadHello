@@ -20,8 +20,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,6 +33,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import io.github.cwripley1.chadhello.botany.BotanyScreen
 import io.github.cwripley1.chadhello.finance.FinanceScreen
 import io.github.cwripley1.chadhello.homes.NearestHomeScreen
+import io.github.cwripley1.chadhello.settings.AddKind
+import io.github.cwripley1.chadhello.settings.AddSheet
+import io.github.cwripley1.chadhello.settings.AppHub
+import io.github.cwripley1.chadhello.settings.LocalAppHub
 import io.github.cwripley1.chadhello.settings.SettingsScreen
 import io.github.cwripley1.chadhello.signin.SignedIn
 import io.github.cwripley1.chadhello.update.rememberAppUpdate
@@ -51,9 +57,19 @@ fun AppScreen(name: String?, expired: Boolean, needsServer: String?, onSignedIn:
     val scope = rememberCoroutineScope()
     val update = rememberAppUpdate()
     var settings by rememberSaveable { mutableStateOf(false) }
+    val hub = remember { AppHub() }
     BackHandler(enabled = settings) { settings = false }
 
-    Box(Modifier.fillMaxSize()) {
+    /** Opens the tab that handles [kind] and lets it add one. */
+    fun add(kind: AddKind) {
+        hub.adding = false
+        settings = false
+        val section = if (kind == AddKind.PLANT_KEY) Section.BOTANY else Section.FINANCE
+        scope.launch { pager.animateScrollToPage(section.ordinal) }
+        hub.adders[kind]?.invoke()
+    }
+
+    CompositionLocalProvider(LocalAppHub provides hub) { Box(Modifier.fillMaxSize()) {
         // Settings opens on top, so the tabs underneath keep what they loaded. Screen readers skip them meanwhile.
         Scaffold(
             modifier = Modifier.fillMaxSize().then(if (settings) Modifier.clearAndSetSemantics {} else Modifier),
@@ -101,5 +117,6 @@ fun AppScreen(name: String?, expired: Boolean, needsServer: String?, onSignedIn:
                 onSignOut()
             }, onBack = { settings = false })
         }
-    }
+        if (hub.adding) AddSheet(hub.bankHint, onPick = ::add, onDismiss = { hub.adding = false })
+    } }
 }
