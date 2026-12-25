@@ -47,8 +47,6 @@ import androidx.core.content.ContextCompat
 import io.github.cwripley1.chadhello.Greeting
 import io.github.cwripley1.chadhello.signin.SignInButton
 import io.github.cwripley1.chadhello.signin.SignedIn
-import io.github.cwripley1.chadhello.update.ShareAppButton
-import io.github.cwripley1.chadhello.update.UpdateCard
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -70,7 +68,7 @@ private data class Results(
 )
 
 @Composable
-fun NearestHomeScreen(name: String?, expired: Boolean, onSignedIn: suspend (SignedIn) -> Unit, onSignOut: () -> Unit, modifier: Modifier = Modifier) {
+fun NearestHomeScreen(name: String?, expired: Boolean, onSignedIn: suspend (SignedIn) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var searching by remember { mutableStateOf(false) }
@@ -114,9 +112,6 @@ fun NearestHomeScreen(name: String?, expired: Boolean, onSignedIn: suspend (Sign
         Greeting(name)
         if (expired) Text("Your sign-in has expired. Please sign in again.", textAlign = TextAlign.Center)
         if (name == null || expired) SignInButton(onSignedIn)
-        if (name != null) TextButton(onClick = onSignOut) { Text("Sign out") }
-        ShareAppButton()
-        UpdateCard()
         AddressSearch()
         HorizontalDivider()
         Button(
