@@ -68,7 +68,7 @@ Tapping a home shows its schools. `SchoolFinder.kt` picks one of these sources:
 
 ## Botany
 
-The tab is one photo area with Choose photos. With no keys yet, its Add a key button (or the plus sheet's Plant ID key) opens the cards for adding them, and the keys are listed and removed under Settings > Connections. The photo tips and where photos are sent fold behind one line each.
+The tab is one photo area with Take a photo and Choose photos. With no keys yet, its Add a key button (or the plus sheet's Plant ID key) opens the cards for adding them, and the keys are listed and removed under Settings > Connections. The photo tips and where photos are sent fold behind one line each.
 
 Up to 5 photos of one plant go to two services. Pl@ntNet (`PlantNet.kt`) gives its top 3 species with reference photos. Claude Haiku 5.5 (`ClaudePlants.kt`) compares those with the user's photos and picks one, or none. Either works alone.
 
@@ -81,6 +81,7 @@ Up to 5 photos of one plant go to two services. Pl@ntNet (`PlantNet.kt`) gives i
 
 **Photos and location**
 - `PhotoLoader.kt` makes a smaller copy of each photo without its location. Send that copy, never the original.
+- **Take a photo** opens the phone's camera app with Android's `TakePicture`, which saves into a file in the app's cache (`CameraPhotos.kt`). Up to 5 taken photos wait in the photo area until **Identify plant**, then the full-size files are deleted. Don't add the camera permission: with it declared, Android won't open the camera app until it's granted.
 - Claude also gets the phone's city and state as a hint, from `currentCity` in `AddressLookup.kt`. Never send anything more exact, and keep Botany working when location is off.
 
 **Pl@ntNet**
@@ -125,7 +126,7 @@ Screen tests open the app's real screens on the computer, tap through them and c
 - **Google is always fake.** `openApp` swaps in `FakeGoogleAccount` through `LocalGoogleAccounts` in `AppStart.kt`, so tapping **Sign in with Google** signs in as "Test User" with no server session. `signedInBefore()` starts the app already signed in, or with an expired session.
 - **Android's Keystore is fake too.** `FakeAndroidKeyStore` keeps made-up keys in memory, so anything that encrypts with `PhoneCipher` works.
 - **ChadHello's server is fake too.** Pass a `FakeChadHelloServer` to `openApp(server = ...)`, and start with `signedInWithSession()` for a made-up session that only it accepts. `FakeServerReplies` sets it up with both Botany keys and a fake bank, with nothing, or as broken. Each route answers with a set reply, and `unanswered` lists any request it didn't expect. The screens find the server through `LocalServerAddress`, which the app leaves as the real one. Without a fake server, `openApp` points the app at an address that refuses every connection.
-- **Picked photos are fake.** `openApp(photos = listOf(samplePlantPhoto()))` answers Android's photo picker with a made-up photo, so a test can identify a plant against the fake server. It answers every other screen opened for a result the same way, so use it only in tests that pick photos.
+- **Picked and taken photos are fake.** `openApp(photos = listOf(samplePlantPhoto()))` answers Android's photo picker with a made-up photo, so a test can identify a plant against the fake server. The camera saves the same photo, every permission is refused, and every other screen opened for a result gets the picked photos, so use it only in tests that take or pick photos. It returns the fake, which counts how often the camera opened.
 - **Never use a real account, key, bank or network** in a screen test.
 - Every tab stays loaded beside the one in view, so use `waitForShown()` for text that more than one tab shows. Finance stays unlocked between tests unless a test calls `relockFinance()`.
 - **Wait for background work** with `waitForText()` after signing in, signing out or opening Finance, because saving and loading run off the main thread.

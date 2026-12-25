@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The only files the app can share: plant reports. -->
+<!-- The only files the app hands to other apps: plant reports to share, and the camera's photo for Botany to fill in. -->
 <paths>
     <cache-path name="reports" path="reports/" />
+    <cache-path name="camera" path="camera/" />
 </paths>

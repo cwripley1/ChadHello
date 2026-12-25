@@ -8,7 +8,9 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityOptionsCompat
+import androidx.core.content.FileProvider
 import java.io.File
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,33 +55,62 @@ val NoAddresses: suspend (Context, String) -> FoundAddress? = { _, _ -> null }
 /**
  * Opens the whole app as it starts on a phone, with [google] in place of Google, [addresses] in place of the real
  * address lookup, [server] in place of ChadHello's server (none at all if it's left out), a [FakeAndroidKeyStore]
- * and the app's fixed colors.
+ * and the app's fixed colors. With [photos], it also fakes the photo picker and the camera, and returns the fake.
  */
 fun ComposeContentTestRule.openApp(
     google: GoogleAccounts = FakeGoogleAccount(),
     addresses: suspend (Context, String) -> FoundAddress? = NoAddresses,
     server: FakeChadHelloServer? = null,
     photos: List<Uri>? = null
-) {
+): PickedPhotos? {
     FakeAndroidKeyStore.install()
+    forgetFileProviderFolders()
+    val picked = photos?.let(::PickedPhotos)
     setContent {
-        if (photos == null) App(google, addresses, server?.address ?: NO_SERVER)
-        else CompositionLocalProvider(LocalActivityResultRegistryOwner provides PickedPhotos(photos)) {
+        if (picked == null) App(google, addresses, server?.address ?: NO_SERVER)
+        else CompositionLocalProvider(LocalActivityResultRegistryOwner provides picked) {
             App(google, addresses, server?.address ?: NO_SERVER)
+        }
+    }
+    return picked
+}
+
+/**
+ * Answers the screens the app opens for a result: the camera saves [samplePlantPhoto] where the app asked, Android
+ * says no to every permission, and every other screen answers with [photos], as if they were picked in Android's
+ * photo picker. Only for tests that take or pick photos, since it answers any other screen the same way.
+ */
+class PickedPhotos(photos: List<Uri>) : ActivityResultRegistryOwner {
+    /** How many times the camera was opened. */
+    var cameraOpened = 0
+        private set
+
+    override val activityResultRegistry = object : ActivityResultRegistry() {
+        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+            when (contract) {
+                is ActivityResultContracts.TakePicture -> {
+                    cameraOpened++
+                    val context = ApplicationProvider.getApplicationContext<Context>()
+                    context.contentResolver.openOutputStream(input as Uri)!!.use { out ->
+                        context.contentResolver.openInputStream(samplePlantPhoto())!!.use { it.copyTo(out) }
+                    }
+                    dispatchResult(requestCode, true)
+                }
+                is ActivityResultContracts.RequestPermission -> dispatchResult(requestCode, false)
+                else -> dispatchResult(requestCode, photos)
+            }
         }
     }
 }
 
 /**
- * Answers every screen the app opens for a result with [photos], as if they were picked in Android's photo picker.
- * Only for tests that pick photos, since it answers any other screen the same way.
+ * FileProvider remembers the app's folders for as long as the computer runs tests, but Robolectric gives each test new
+ * ones, so a second test would get "Failed to find configured root" when the camera saves a photo. On a phone the
+ * folders never move.
  */
-class PickedPhotos(photos: List<Uri>) : ActivityResultRegistryOwner {
-    override val activityResultRegistry = object : ActivityResultRegistry() {
-        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
-            dispatchResult(requestCode, photos)
-        }
-    }
+private fun forgetFileProviderFolders() {
+    val folders = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>
+    synchronized(folders) { folders.clear() }
 }
 
 /** A made-up plant photo, a green square, saved where the app can open it. */

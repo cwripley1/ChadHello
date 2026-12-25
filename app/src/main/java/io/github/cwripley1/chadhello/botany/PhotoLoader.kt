@@ -23,18 +23,23 @@ class LoadedPhoto(val jpeg: ByteArray, val thumbnail: ImageBitmap)
 
 /** Shrinks a photo and saves it as a new JPEG, which leaves out the original's location and other metadata. */
 suspend fun loadPhoto(context: Context, uri: Uri): LoadedPhoto = withContext(Dispatchers.IO) {
-    val photo = decode(context, uri)
+    val photo = decode(context, uri, PHOTO_PIXELS)
     val jpeg = ByteArrayOutputStream().also { photo.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
     val (width, height) = fit(photo.width, photo.height, THUMBNAIL_PIXELS)
     LoadedPhoto(jpeg, Bitmap.createScaledBitmap(photo, width, height, true).asImageBitmap())
 }
 
-private fun decode(context: Context, uri: Uri): Bitmap {
+/** A small copy of a photo to show on screen, such as the camera's photos while they wait to be identified. */
+suspend fun loadThumbnail(context: Context, uri: Uri): ImageBitmap = withContext(Dispatchers.IO) {
+    decode(context, uri, THUMBNAIL_PIXELS).asImageBitmap()
+}
+
+private fun decode(context: Context, uri: Uri, longest: Int): Bitmap {
     val resolver = context.contentResolver
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val (width, height) = fit(info.size.width, info.size.height, PHOTO_PIXELS)
+            val (width, height) = fit(info.size.width, info.size.height, longest)
             decoder.setTargetSize(width, height)
         }
     }
@@ -42,7 +47,7 @@ private fun decode(context: Context, uri: Uri): Bitmap {
     val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, size) }
     val options = BitmapFactory.Options().apply {
-        inSampleSize = max(1, max(size.outWidth, size.outHeight) / PHOTO_PIXELS)
+        inSampleSize = max(1, max(size.outWidth, size.outHeight) / longest)
     }
     return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         ?: throw IOException("Couldn't read the photo.")

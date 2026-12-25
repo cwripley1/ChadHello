@@ -2,6 +2,7 @@ package io.github.cwripley1.chadhello.botany
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -22,6 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,7 +40,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import io.github.cwripley1.chadhello.settings.AddKind
 import io.github.cwripley1.chadhello.settings.AddHandler
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -128,6 +134,13 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
     var showKeys by rememberSaveable { mutableStateOf(false) }
     var tips by rememberSaveable { mutableStateOf(false) }
     var notes by rememberSaveable { mutableStateOf(false) }
+    // Photos the camera took, waiting until the user has taken all they want, and the one it's taking now.
+    // Both outlast Android closing the app while the camera is open.
+    var taken by rememberSaveable(saver = uriListSaver) { mutableStateOf(emptyList<Uri>()) }
+    var shooting by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var noCamera by remember { mutableStateOf(false) }
+    // What to open once Android has asked for location: "camera" or "picker".
+    var afterLocation by rememberSaveable { mutableStateOf<String?>(null) }
     AddHandler(AddKind.PLANT_KEY) { showKeys = true }
 
     /** Deletes the phone's old copy of each key the server says it has. The server checked each one with its service. */
@@ -144,6 +157,7 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
             context.getSharedPreferences("botany", Context.MODE_PRIVATE).edit().clear().apply()
             oldKeys.load()
         }
+        withContext(Dispatchers.IO) { deleteOldCameraPhotos(context, taken + listOfNotNull(shooting)) }
     }
 
     LaunchedEffect(needsServer, phoneKeys == null) {
@@ -222,8 +236,8 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
         }
     }
 
-    /** Takes photos of one plant. */
-    fun identify(uris: List<Uri>) {
+    /** Takes photos of one plant. [fromCamera] photos are deleted once they're loaded, since only their copies are sent. */
+    fun identify(uris: List<Uri>, fromCamera: Boolean = false) {
         val plantNet: PlantNetService? = if (KeyService.PLANTNET in saved) server.plantNet() else null
         val usesClaude = KeyService.CLAUDE in saved
         result = null
@@ -235,15 +249,19 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
             try {
                 if (usesClaude) place = cityOrNull(context)
                 val claude: ClaudeService? = if (usesClaude) server.claude(place.orEmpty()) else null
-                val photos = uris.mapNotNull { uri ->
-                    try {
-                        loadPhoto(context, uri)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        unreadable++
-                        null
+                val photos = try {
+                    uris.mapNotNull { uri ->
+                        try {
+                            loadPhoto(context, uri)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            unreadable++
+                            null
+                        }
                     }
+                } finally {
+                    if (fromCamera) withContext(Dispatchers.IO) { deleteCameraPhotos(context, uris) }
                 }
                 if (photos.isEmpty()) return@launch
                 val jpegs = photos.map { it.jpeg }
@@ -278,10 +296,52 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
         if (photos.isNotEmpty()) identify(photos.take(MAX_PHOTOS_PER_PLANT))
     }
 
-    fun openPicker() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    fun openPicker() {
+        noCamera = false
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
 
-    // Works without it too, so the picker opens whatever the answer is.
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { openPicker() }
+    // The phone's camera app saves each photo into a file in the app's cache (CameraPhotos.kt).
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { _ ->
+        val uri = shooting ?: return@rememberLauncherForActivityResult
+        shooting = null
+        if (hasPhoto(context, uri)) taken = taken + uri else deleteCameraPhotos(context, listOf(uri))
+    }
+
+    fun openCamera() {
+        noCamera = false
+        val uri = newCameraPhoto(context)
+        shooting = uri
+        try {
+            camera.launch(uri)
+        } catch (_: ActivityNotFoundException) {
+            shooting = null
+            deleteCameraPhotos(context, listOf(uri))
+            noCamera = true
+        }
+    }
+
+    fun startOver() {
+        deleteCameraPhotos(context, taken)
+        taken = emptyList()
+    }
+
+    // Works without it too, so the camera or picker opens whatever the answer is.
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        when (afterLocation) {
+            "camera" -> openCamera()
+            "picker" -> openPicker()
+        }
+        afterLocation = null
+    }
+
+    /** Asks for location first when Claude gets the city as a hint, then opens [next]: "camera" or "picker". */
+    fun askLocationThen(next: String) {
+        if (KeyService.CLAUDE in saved && !canLocate(context)) {
+            afterLocation = next
+            permissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        } else if (next == "camera") openCamera() else openPicker()
+    }
 
     Column(
         modifier = modifier
@@ -304,11 +364,17 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
                 hasKeys = saved.isNotEmpty(),
                 progress = progress,
                 enabled = progress == null && !moving,
-                onChoose = {
-                    if (KeyService.CLAUDE in saved && !canLocate(context)) {
-                        permissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                    } else openPicker()
+                taken = taken,
+                noCamera = noCamera,
+                // Location is asked once, before the first photo.
+                onTake = { if (taken.isEmpty()) askLocationThen("camera") else openCamera() },
+                onChoose = { askLocationThen("picker") },
+                onIdentify = {
+                    val photos = taken
+                    taken = emptyList()
+                    identify(photos, fromCamera = true)
                 },
+                onStartOver = ::startOver,
                 onAddKey = { showKeys = true }
             )
             if (saved.isNotEmpty()) {
@@ -316,7 +382,7 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     FoldLink(if (tips) "Hide which photos work best" else "Which photos work best", tips) { tips = !tips }
                     if (tips) Text(
-                        "Take up to $MAX_PHOTOS_PER_PLANT photos of one plant, then choose them here:\n" +
+                        "Take or choose up to $MAX_PHOTOS_PER_PLANT photos of one plant:\n" +
                             "1. The whole plant\n" +
                             "2. A branch with leaves\n" +
                             "3. The top of a leaf\n" +
@@ -326,7 +392,7 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
                     )
                     FoldLink(if (notes) "Hide where your photos are sent" else "Where your photos are sent", notes) { notes = !notes }
                     if (notes) Text(
-                        "Sends the photos you choose, without their location, to " + destinations(saved) +
+                        "Sends the photos you take or choose, without their location, to " + destinations(saved) +
                             ". " + if (KeyService.CLAUDE in saved) "Claude also gets your current city and state as a hint." else "",
                         Modifier.padding(start = 4.dp),
                         style = MaterialTheme.typography.bodySmall
@@ -507,9 +573,9 @@ fun plantName(common: String?, scientific: String) =
     if (common == null || common.equals(scientific, ignoreCase = true)) scientific else "$common ($scientific)"
 
 @Composable
-private fun SquarePhoto(photo: ImageBitmap, modifier: Modifier) = Image(
+private fun SquarePhoto(photo: ImageBitmap, modifier: Modifier, description: String? = null) = Image(
     bitmap = photo,
-    contentDescription = null, // The text near it describes it.
+    contentDescription = description, // Usually null, because the text near it describes it.
     contentScale = ContentScale.Crop,
     modifier = modifier
         .fillMaxWidth()
@@ -551,26 +617,107 @@ private fun PlantConnections(onServer: Set<KeyService>?, busy: Boolean, onRemove
     }
 }
 
-/** The tab's main part: one big area for choosing photos, or, with no keys yet, for adding one. */
+/** Keeps Android's photo addresses across Android closing the app, such as while the camera is open. */
+private val uriListSaver = listSaver<androidx.compose.runtime.MutableState<List<Uri>>, String>(
+    save = { state -> state.value.map(Uri::toString) },
+    restore = { saved -> mutableStateOf(saved.map(Uri::parse)) }
+)
+
+/**
+ * The tab's main part: one big area for taking or choosing photos, or, with no keys yet, for adding one. Once the
+ * camera has taken a photo, the area shows the [taken] photos until the user identifies them or starts over.
+ */
 @Composable
-private fun PhotoArea(hasKeys: Boolean, progress: String?, enabled: Boolean, onChoose: () -> Unit, onAddKey: () -> Unit) {
+private fun PhotoArea(
+    hasKeys: Boolean,
+    progress: String?,
+    enabled: Boolean,
+    taken: List<Uri>,
+    noCamera: Boolean,
+    onTake: () -> Unit,
+    onChoose: () -> Unit,
+    onIdentify: () -> Unit,
+    onStartOver: () -> Unit,
+    onAddKey: () -> Unit
+) {
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(painterResource(R.drawable.ic_plant), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
             Text("What plant is this?", style = MaterialTheme.typography.titleLarge)
-            if (hasKeys) {
-                Text("Find out from photos of it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(enabled = enabled, onClick = onChoose) { Text(progress ?: "Choose photos") }
-            } else {
-                Text(
-                    "Find out what a plant is from photos of it. Works best with both keys: Pl@ntNet finds the closest matches and Claude picks one.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Button(onClick = onAddKey) { Text("Add a key") }
+            when {
+                !hasKeys -> {
+                    Text(
+                        "Find out what a plant is from photos of it. Works best with both keys: Pl@ntNet finds the closest matches and Claude picks one.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Button(onClick = onAddKey) { Text("Add a key") }
+                }
+                taken.isEmpty() -> {
+                    Text(progress ?: "Find out from photos of it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(enabled = enabled, onClick = onTake, modifier = Modifier.fillMaxWidth()) {
+                        ButtonIcon(R.drawable.ic_photo_camera)
+                        Text("Take a photo")
+                    }
+                    OutlinedButton(enabled = enabled, onClick = onChoose, modifier = Modifier.fillMaxWidth()) {
+                        ButtonIcon(R.drawable.ic_photo_library)
+                        Text("Choose photos")
+                    }
+                }
+                else -> {
+                    Text(
+                        "${taken.size} of $MAX_PHOTOS_PER_PLANT photos taken",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TakenPhotos(taken)
+                    Button(enabled = enabled, onClick = onIdentify, modifier = Modifier.fillMaxWidth()) { Text("Identify plant") }
+                    if (taken.size < MAX_PHOTOS_PER_PLANT) {
+                        OutlinedButton(enabled = enabled, onClick = onTake, modifier = Modifier.fillMaxWidth()) {
+                            ButtonIcon(R.drawable.ic_photo_camera)
+                            Text("Take another")
+                        }
+                    }
+                    TextButton(enabled = enabled, onClick = onStartOver) { Text("Start over") }
+                }
             }
+            if (noCamera) Text("This phone has no camera app to take a photo with.", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
         }
     }
 }
 
+@Composable
+private fun ButtonIcon(icon: Int) {
+    Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+}
+
+/** The camera's photos while they wait, in five slots so they keep their size as more are taken. */
+@Composable
+private fun TakenPhotos(taken: List<Uri>) {
+    val context = LocalContext.current
+    val thumbnails by produceState(emptyMap<Uri, ImageBitmap>(), taken) {
+        val shown = value
+        value = buildMap {
+            for (uri in taken) {
+                val photo = shown[uri] ?: try {
+                    loadThumbnail(context, uri)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null // Shows an empty slot. Identifying it then counts it as a photo that couldn't be opened.
+                }
+                if (photo != null) put(uri, photo)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        taken.forEachIndexed { index, uri ->
+            val photo = thumbnails[uri]
+            if (photo != null) SquarePhoto(photo, Modifier.weight(1f), "Taken photo ${index + 1}")
+            else Surface(Modifier.weight(1f).aspectRatio(1f), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {}
+        }
+        repeat(MAX_PHOTOS_PER_PLANT - taken.size) { Spacer(Modifier.weight(1f)) }
+    }
+}
