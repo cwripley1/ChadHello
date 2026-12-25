@@ -25,13 +25,13 @@ class SignInScreenTest {
         compose.openApp()
         compose.onNodeWithText("Welcome to ChadHello").assertIsDisplayed()
         compose.onNodeWithText("Sign in with Google").assertIsDisplayed()
-        compose.onNodeWithText("Skip this for now").assertIsDisplayed()
+        compose.onNodeWithText("Skip for now").assertIsDisplayed()
     }
 
     @Test
     fun skippingOpensHomesSignedOut() {
         compose.openApp()
-        compose.onNodeWithText("Skip this for now").performClick()
+        compose.onNodeWithText("Skip for now").performClick()
         compose.onNodeWithText("Hello!").assertIsDisplayed()
         compose.onNodeWithText("Sign in with Google").assertIsDisplayed()
         compose.onNodeWithText("Sign out").assertDoesNotExist()
@@ -51,7 +51,7 @@ class SignInScreenTest {
     @Test
     fun signingInFromHomesAfterSkipping() {
         compose.openApp()
-        compose.onNodeWithText("Skip this for now").performClick()
+        compose.onNodeWithText("Skip for now").performClick()
         compose.onNodeWithText("Sign in with Google").performClick()
         compose.waitForText("Hello Test User!").assertIsDisplayed()
     }

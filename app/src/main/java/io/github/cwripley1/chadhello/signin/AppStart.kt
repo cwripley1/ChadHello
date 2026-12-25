@@ -103,7 +103,7 @@ private fun SignInScreen(onSignedIn: suspend (SignedIn) -> Unit, onSkip: () -> U
         ) {
             Text("Welcome to ChadHello", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
             SignInButton(onSignedIn)
-            TextButton(onClick = onSkip) { Text("Skip this for now") }
+            TextButton(onClick = onSkip) { Text("Skip for now") }
             Text(
                 "Signing in is optional. ChadHello's server checks it, but never saves your name or email.",
                 style = MaterialTheme.typography.bodySmall,

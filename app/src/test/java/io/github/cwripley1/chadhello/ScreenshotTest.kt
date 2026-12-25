@@ -55,7 +55,7 @@ class ScreenshotTest {
     private fun homesSignedOut(dark: Boolean) {
         theme(dark)
         compose.openApp()
-        compose.onNodeWithText("Skip this for now").performClick()
+        compose.onNodeWithText("Skip for now").performClick()
         compose.waitForText("Hello!")
         capture("homes_signed_out", dark)
     }
