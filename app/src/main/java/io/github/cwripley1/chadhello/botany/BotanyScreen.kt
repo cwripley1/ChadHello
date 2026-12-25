@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -46,8 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.github.cwripley1.chadhello.homes.currentCity
 import io.github.cwripley1.chadhello.shared.ApiKeyCard
-import io.github.cwripley1.chadhello.shared.ApiKeyStore
 import io.github.cwripley1.chadhello.shared.KeyService
+import io.github.cwripley1.chadhello.shared.OldPhoneKeys
 import io.github.cwripley1.chadhello.shared.ServiceException
 import io.github.cwripley1.chadhello.signin.AccountStore
 import java.io.ByteArrayOutputStream
@@ -83,20 +84,20 @@ class PlantResult(
 )
 
 /**
- * [hasSession] means the user is signed in to this app's server, which can keep their keys and call the services
- * for them. [expired] means that sign-in ran out. Without the server, the keys on this phone are used.
+ * Botany names plants through ChadHello's server, which keeps the user's Pl@ntNet and Claude keys. [needsServer]
+ * says why the server can't be used right now, or is null when it can.
  */
 @Composable
-fun BotanyScreen(hasSession: Boolean, expired: Boolean, modifier: Modifier = Modifier) {
+fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val keyStore = remember { ApiKeyStore(context) }
+    val oldKeys = remember { OldPhoneKeys(context) }
     val server = remember { ServerBotany(AccountStore(context)::sessionToken) }
-    var keys by remember { mutableStateOf<Map<KeyService, String>?>(null) }
+    // Keys an older version of the app saved on this phone, which only wait to move to the server.
+    var phoneKeys by remember { mutableStateOf<Map<KeyService, String>?>(null) }
     // Null until the server has said which keys it has, and whenever it can't be used.
     var serverKeys by remember { mutableStateOf<Set<KeyService>?>(null) }
     var serverProblem by remember { mutableStateOf<String?>(null) }
-    var worked by remember { mutableStateOf(emptySet<KeyService>()) }
     var moving by remember { mutableStateOf(false) }
     var place by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
@@ -105,39 +106,44 @@ fun BotanyScreen(hasSession: Boolean, expired: Boolean, modifier: Modifier = Mod
     var sharing by remember { mutableStateOf(false) }
     var unreadable by remember { mutableStateOf(0) }
 
+    /** Deletes the phone's old copy of each key the server says it has. The server checked each one with its service. */
+    suspend fun dropMovedKeys(onServer: Set<KeyService>) {
+        val moved = phoneKeys.orEmpty().keys intersect onServer
+        if (moved.isEmpty()) return
+        withContext(Dispatchers.IO) { moved.forEach(oldKeys::clear) }
+        phoneKeys = phoneKeys.orEmpty() - moved
+    }
+
     LaunchedEffect(Unit) {
-        keys = withContext(Dispatchers.IO) {
+        phoneKeys = withContext(Dispatchers.IO) {
             // 1.0.16 saved a typed-in city, which is no longer used.
             context.getSharedPreferences("botany", Context.MODE_PRIVATE).edit().clear().apply()
-            KeyService.entries.mapNotNull { service -> keyStore.load(service)?.let { service to it } }.toMap()
+            oldKeys.load()
         }
     }
 
-    LaunchedEffect(hasSession) {
+    LaunchedEffect(needsServer, phoneKeys == null) {
         serverKeys = null
         serverProblem = null
-        if (hasSession) {
+        if (needsServer == null && phoneKeys != null) {
             try {
-                serverKeys = server.keys()
+                server.keys().also { serverKeys = it }.let { dropMovedKeys(it) }
             } catch (e: ServiceException) {
                 serverProblem = e.message
             }
         }
     }
 
-    val places = KeyPlaces(keys.orEmpty().keys, serverKeys.takeIf { hasSession }, worked)
+    val saved = serverKeys.orEmpty()
+    val toMove = if (serverKeys == null) emptySet() else phoneKeys.orEmpty().keys - saved
 
-    /** Uploads the keys only this phone has. The phone keeps its copy until a plant identifies through the server. */
-    fun moveKeys() {
-        val phoneKeys = keys.orEmpty()
+    /** Runs one change to the server's keys at a time, and shows what went wrong, if anything. */
+    fun change(action: suspend () -> Unit) {
         problem = null
         moving = true
         scope.launch {
             try {
-                for (service in KeyService.entries.filter { it in places.toMove }) {
-                    server.saveKey(service, phoneKeys.getValue(service))
-                    serverKeys = serverKeys.orEmpty() + service
-                }
+                action()
             } catch (e: ServiceException) {
                 problem = e.message
             } finally {
@@ -146,62 +152,29 @@ fun BotanyScreen(hasSession: Boolean, expired: Boolean, modifier: Modifier = Mod
         }
     }
 
-    /** Deletes the phone's copy of each key that has worked through the server, once the server confirms it still has it. */
-    fun deletePhoneCopies() {
-        problem = null
-        moving = true
-        scope.launch {
-            try {
-                val onServer = server.keys()
-                serverKeys = onServer
-                for (service in places.deletable intersect onServer) {
-                    withContext(Dispatchers.IO) { keyStore.clear(service) }
-                    keys = keys.orEmpty() - service
-                }
-            } catch (e: ServiceException) {
-                problem = e.message
-            } finally {
-                moving = false
-            }
+    /** Moves the old keys on this phone to the server, then deletes each one the server says it has. */
+    fun moveKeys() = change {
+        val keys = phoneKeys.orEmpty()
+        try {
+            for (service in KeyService.entries.filter { it in toMove }) server.saveKey(service, keys.getValue(service))
+        } finally {
+            server.keys().also { serverKeys = it }.let { dropMovedKeys(it) }
         }
     }
 
-    fun removeServerKey(service: KeyService) {
-        problem = null
-        moving = true
-        scope.launch {
-            try {
-                server.deleteKey(service)
-                serverKeys = serverKeys.orEmpty() - service
-                worked = worked - service
-            } catch (e: ServiceException) {
-                problem = e.message
-            } finally {
-                moving = false
-            }
-        }
+    fun saveKey(service: KeyService, key: String) = change {
+        server.saveKey(service, key)
+        serverKeys = serverKeys.orEmpty() + service
     }
 
-    fun saveKey(service: KeyService, key: String) {
-        problem = null
-        scope.launch {
-            try {
-                withContext(Dispatchers.IO) { keyStore.save(service, key) }
-                keys = keys.orEmpty() + (service to key)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                problem = "This phone couldn't store the key securely."
-            }
-        }
+    fun removeKey(service: KeyService) = change {
+        server.deleteKey(service)
+        serverKeys = serverKeys.orEmpty() - service
     }
 
-    fun removeKey(service: KeyService) {
-        problem = null
-        scope.launch {
-            withContext(Dispatchers.IO) { keyStore.clear(service) }
-            keys = keys.orEmpty() - service
-        }
+    fun removeOldKey(service: KeyService) = change {
+        withContext(Dispatchers.IO) { oldKeys.clear(service) }
+        phoneKeys = phoneKeys.orEmpty() - service
     }
 
     fun shareReport(report: PlantResult) {
@@ -222,11 +195,8 @@ fun BotanyScreen(hasSession: Boolean, expired: Boolean, modifier: Modifier = Mod
 
     /** Takes photos of one plant. */
     fun identify(uris: List<Uri>) {
-        val viaServer = places.onServer
-        val plantNet: PlantNetService? =
-            if (KeyService.PLANTNET in viaServer) server.plantNet() else keys?.get(KeyService.PLANTNET)?.let { PlantNet(it) }
-        val claudeKey = keys?.get(KeyService.CLAUDE)
-        val usesClaude = KeyService.CLAUDE in viaServer || claudeKey != null
+        val plantNet: PlantNetService? = if (KeyService.PLANTNET in saved) server.plantNet() else null
+        val usesClaude = KeyService.CLAUDE in saved
         result = null
         problem = null
         unreadable = 0
@@ -235,8 +205,7 @@ fun BotanyScreen(hasSession: Boolean, expired: Boolean, modifier: Modifier = Mod
         scope.launch {
             try {
                 if (usesClaude) place = cityOrNull(context)
-                val claude: ClaudeService? =
-                    if (KeyService.CLAUDE in viaServer) server.claude(place.orEmpty()) else claudeKey?.let { ClaudePlants(it, place.orEmpty()) }
+                val claude: ClaudeService? = if (usesClaude) server.claude(place.orEmpty()) else null
                 val photos = uris.mapNotNull { uri ->
                     try {
                         loadPhoto(context, uri)
@@ -266,7 +235,6 @@ fun BotanyScreen(hasSession: Boolean, expired: Boolean, modifier: Modifier = Mod
                     }
                     PlantResult(thumbnails, jpegs, fromPlantNet, pick, Answer.NotAsked)
                 }
-                result?.let { worked = worked + workedThroughServer(it, viaServer) }
             } finally {
                 progress = null
             }
@@ -295,15 +263,15 @@ fun BotanyScreen(hasSession: Boolean, expired: Boolean, modifier: Modifier = Mod
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text("Botany", style = MaterialTheme.typography.displayMedium)
-        if (keys != null) {
-            val saved = places.usable
-            if (expired) Text(BOTANY_SIGN_IN_AGAIN, style = MaterialTheme.typography.bodySmall)
-            serverProblem?.let {
-                Text(
-                    if (places.phone.isEmpty()) it else "Using the keys on this phone, because your server couldn't be checked. $it",
-                    color = MaterialTheme.colorScheme.error
-                )
+        if (needsServer != null) {
+            Text("Find out what a plant is from photos of it.")
+            Text(needsServer, color = MaterialTheme.colorScheme.error)
+            if (phoneKeys.orEmpty().isNotEmpty()) {
+                Text("This phone still has your keys from an older version of the app. Once you're signed in, you can move them to your server.")
             }
+        } else if (serverKeys == null) {
+            Text(serverProblem ?: "Checking your server…", color = if (serverProblem == null) Color.Unspecified else MaterialTheme.colorScheme.error)
+        } else {
             if (saved.isEmpty()) Text("Find out what a plant is from photos of it. Works best with both keys: Pl@ntNet finds the closest matches and Claude picks one.")
             else {
                 Text(
@@ -324,7 +292,7 @@ fun BotanyScreen(hasSession: Boolean, expired: Boolean, modifier: Modifier = Mod
                     }
                 ) { Text(progress ?: "Choose photos") }
                 Text(
-                    "Sends the photos you choose, without their location, to " + destinations(places) +
+                    "Sends the photos you choose, without their location, to " + destinations(saved) +
                         ". " + if (KeyService.CLAUDE in saved) "Claude also gets your current city and state as a hint." else "",
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -346,19 +314,13 @@ fun BotanyScreen(hasSession: Boolean, expired: Boolean, modifier: Modifier = Mod
                     style = MaterialTheme.typography.bodySmall
                 )
             }
-            if (places.toMove.isNotEmpty()) MoveKeysCard(busy = moving || progress != null, onMove = ::moveKeys)
-            if (places.onBoth.isNotEmpty()) PhoneCopyCard(places, busy = moving || progress != null, onDelete = ::deletePhoneCopies)
-            KeyService.entries.filter { it !in saved }.forEach { service ->
+            if (toMove.isNotEmpty()) MoveKeysCard(toMove, busy = moving || progress != null, onMove = ::moveKeys, onRemove = ::removeOldKey)
+            KeyService.entries.filter { it !in saved && it !in toMove }.forEach { service ->
                 ApiKeyCard(service) { saveKey(service, it) }
             }
-            KeyService.entries.filter { it in places.onServer }.forEach { service ->
-                TextButton(enabled = progress == null && !moving, onClick = { removeServerKey(service) }) {
-                    Text("Remove ${service.label} key from your server")
-                }
-            }
-            KeyService.entries.filter { it in places.phone }.forEach { service ->
+            KeyService.entries.filter { it in saved }.forEach { service ->
                 TextButton(enabled = progress == null && !moving, onClick = { removeKey(service) }) {
-                    Text(if (service in places.onServer) "Remove ${service.label} key from this phone" else "Remove ${service.label} key")
+                    Text("Remove ${service.label} key from your server")
                 }
             }
             if (KeyService.PLANTNET in saved) PlantNetCredit()
@@ -366,45 +328,20 @@ fun BotanyScreen(hasSession: Boolean, expired: Boolean, modifier: Modifier = Mod
     }
 }
 
-private const val BOTANY_SIGN_IN_AGAIN =
-    "Your server sign-in ran out, so Botany uses only keys on this phone. To use your server again, sign out and in again on the Homes tab."
-
-/** The services that answered through the server, which shows their keys work there. */
-fun workedThroughServer(result: PlantResult, viaServer: Set<KeyService>): Set<KeyService> = buildSet {
-    if (KeyService.PLANTNET in viaServer && result.plantNet is Answer.Got) add(KeyService.PLANTNET)
-    if (KeyService.CLAUDE in viaServer && (result.pick is Answer.Got || result.claude is Answer.Got)) add(KeyService.CLAUDE)
-}
-
+/** Moves the keys an older version of the app saved on this phone. */
 @Composable
-private fun MoveKeysCard(busy: Boolean, onMove: () -> Unit) = Card(Modifier.fillMaxWidth()) {
+private fun MoveKeysCard(keys: Set<KeyService>, busy: Boolean, onMove: () -> Unit, onRemove: (KeyService) -> Unit) = Card(Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Keep your keys on your server", style = MaterialTheme.typography.titleMedium)
-        Text("Your server can call Pl@ntNet and Claude for you, so your keys needn't stay on this phone.")
+        val names = KeyService.entries.filter { it in keys }.joinToString(" and ") { it.label }
+        Text("Move your keys to your server", style = MaterialTheme.typography.titleMedium)
+        Text("Botany now uses only keys kept on your server. This phone still has your $names key from an older version of the app.")
         Button(enabled = !busy, onClick = onMove) { Text("Move keys to server") }
         Text(
-            "The server checks each key with its service, then keeps it encrypted. This phone keeps its copy until a plant identifies through the server.",
+            "The server checks each key with its service, then keeps it encrypted. This phone deletes its copy once the server has it.",
             style = MaterialTheme.typography.bodySmall
         )
-    }
-}
-
-/** Offers to delete the phone's copy of each key, only once it has worked through the server. */
-@Composable
-private fun PhoneCopyCard(places: KeyPlaces, busy: Boolean, onDelete: () -> Unit) = Card(Modifier.fillMaxWidth()) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val waiting = KeyService.entries.filter { it in places.onBoth && it !in places.deletable }
-        val ready = KeyService.entries.filter { it in places.deletable }
-        if (waiting.isNotEmpty()) {
-            Text(
-                "Your ${waiting.joinToString(" and ") { it.label }} key is on your server now. Identify a plant to check " +
-                    "that it works there, then you can delete this phone's copy."
-            )
-        }
-        if (ready.isNotEmpty()) {
-            Text("Plant ID works through your server with your ${ready.joinToString(" and ") { it.label }} key.")
-            Button(enabled = !busy, onClick = onDelete) {
-                Text("Delete ${ready.joinToString(" and ") { it.label }} key from this phone")
-            }
+        KeyService.entries.filter { it in keys }.forEach { service ->
+            TextButton(enabled = !busy, onClick = { onRemove(service) }) { Text("Delete ${service.label} key from this phone instead") }
         }
     }
 }

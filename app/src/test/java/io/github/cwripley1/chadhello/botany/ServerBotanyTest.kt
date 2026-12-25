@@ -109,39 +109,8 @@ class ServerBotanyTest {
     }
 
     @Test
-    fun usesTheServersKeysAndOffersToDeleteThePhonesOnlyOnceTheyWork() {
-        val phone = setOf(KeyService.PLANTNET, KeyService.CLAUDE)
-        val signedOut = KeyPlaces(phone, server = null)
-        assertEquals(phone, signedOut.usable)
-        assertTrue(signedOut.toMove.isEmpty())
-
-        val moved = KeyPlaces(phone, server = phone)
-        assertTrue(moved.toMove.isEmpty())
-        assertEquals(phone, moved.onBoth)
-        assertTrue(moved.deletable.isEmpty())
-
-        val oneWorked = moved.copy(worked = setOf(KeyService.PLANTNET))
-        assertEquals(setOf(KeyService.PLANTNET), oneWorked.deletable)
-
-        val halfMoved = KeyPlaces(phone, server = setOf(KeyService.CLAUDE))
-        assertEquals(setOf(KeyService.PLANTNET), halfMoved.toMove)
-        assertFalse(KeyService.PLANTNET in halfMoved.onServer)
-    }
-
-    @Test
     fun saysWherePhotosGo() {
-        assertEquals("Pl@ntNet and Claude", destinations(KeyPlaces(setOf(KeyService.PLANTNET, KeyService.CLAUDE), null)))
-        assertEquals(
-            "Pl@ntNet and your server, which passes them to Claude",
-            destinations(KeyPlaces(setOf(KeyService.PLANTNET, KeyService.CLAUDE), setOf(KeyService.CLAUDE)))
-        )
-        assertEquals("your server, which passes them to Pl@ntNet and Claude", destinations(KeyPlaces(emptySet(), setOf(KeyService.PLANTNET, KeyService.CLAUDE))))
-    }
-
-    @Test
-    fun onlyAnswersThroughTheServerShowItWorks() {
-        val got = PlantResult(emptyList(), emptyList(), Answer.Got(emptyList()), Answer.NotAsked, Answer.Failed("No"))
-        assertEquals(setOf(KeyService.PLANTNET), workedThroughServer(got, setOf(KeyService.PLANTNET, KeyService.CLAUDE)))
-        assertTrue(workedThroughServer(got, emptySet()).isEmpty())
+        assertEquals("your server, which passes them to Pl@ntNet and Claude", destinations(setOf(KeyService.CLAUDE, KeyService.PLANTNET)))
+        assertEquals("your server, which passes them to Claude", destinations(setOf(KeyService.CLAUDE)))
     }
 }

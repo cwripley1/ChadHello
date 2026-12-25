@@ -22,36 +22,12 @@ private val KeyService.onServer: String
         KeyService.CLAUDE -> "claude"
     }
 
-/**
- * Where the user's keys are. [server] is null when the server can't be used, such as when signed out.
- * [worked] lists the services that answered through the server since Botany opened.
- */
-data class KeyPlaces(val phone: Set<KeyService>, val server: Set<KeyService>?, val worked: Set<KeyService> = emptySet()) {
-    val onServer: Set<KeyService> get() = server.orEmpty()
-
-    /** Every service Botany can ask. The server's key is used when there are both. */
-    val usable: Set<KeyService> get() = phone + onServer
-
-    /** Keys only this phone has, which the server could keep instead. */
-    val toMove: Set<KeyService> get() = if (server == null) emptySet() else phone - server
-
-    /** Keys the phone still has although the server has them too. */
-    val onBoth: Set<KeyService> get() = phone intersect onServer
-
-    /** The phone's copies that can go, because a plant has identified through the server with them. */
-    val deletable: Set<KeyService> get() = onBoth intersect worked
-}
-
-/** Where photos go, for the line under the button. */
-fun destinations(places: KeyPlaces): String {
-    val parts = KeyService.entries.filter { it in places.phone && it !in places.onServer }.map { it.label }.toMutableList()
-    val viaServer = KeyService.entries.filter { it in places.onServer }
-    if (viaServer.isNotEmpty()) parts += "your server, which passes them to " + viaServer.joinToString(" and ") { it.label }
-    return parts.joinToString(" and ")
-}
+/** Where photos go, for the line under the button: the server, and the services it passes them to. */
+fun destinations(onServer: Set<KeyService>): String =
+    "your server, which passes them to " + KeyService.entries.filter { it in onServer }.joinToString(" and ") { it.label }
 
 /**
- * Botany through this app's server, which keeps the user's Pl@ntNet and Claude keys so the phone needn't.
+ * Botany through this app's server, which keeps the user's Pl@ntNet and Claude keys, so they're never on the phone.
  * [token] gives the server session, or null without one. Every call throws [ServiceException] with a message to show.
  */
 class ServerBotany(private val token: suspend () -> String?, private val address: String = SERVER_URL) {

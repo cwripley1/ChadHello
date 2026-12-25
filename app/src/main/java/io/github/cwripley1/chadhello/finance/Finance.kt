@@ -54,7 +54,13 @@ data class PendingLink(val publicToken: String, val name: String, val environmen
     override fun toString() = "PendingLink($name)"
 }
 
-/** Everything Finance keeps on the phone, encrypted as one piece. */
+/**
+ * What Finance keeps on the phone, encrypted as one piece. Plaid keys and bank tokens live on the server. The phone
+ * keeps only links that aren't finished yet, so a dropped connection doesn't waste one, and where setup has got to.
+ *
+ * [clientId], the secrets and [banks] are copies an older version of the app kept here. They only wait for
+ * [BankMove] to move them to the server and delete them.
+ */
 data class FinanceState(
     val userId: String = "",
     val hasAccount: Boolean = false,
@@ -67,69 +73,45 @@ data class FinanceState(
     val banks: List<LinkedBank> = emptyList(),
     val pending: List<PendingLink> = emptyList(),
     val productionLinks: Int = 0,
-    val backedUp: Boolean = true,
-    /** New fake banks go through the server. */
-    val useServer: Boolean = false,
-    /**
-     * Where the user pressed Move to server and every bank loaded there. The server then shows and links that
-     * kind of bank, and any copy still on the phone is only kept until the user deletes it.
-     */
+    /** The kinds of bank the server has Plaid keys for, as it last said. */
+    val serverKeys: Set<PlaidEnvironment> = emptySet(),
+    /** Where the user pressed Move to server and every bank this phone held loaded there. */
     val moved: Set<PlaidEnvironment> = emptySet()
 ) {
+    /** An old copy of a secret on this phone. */
     fun secret(environment: PlaidEnvironment) = when (environment) {
         PlaidEnvironment.SANDBOX -> sandboxSecret
         PlaidEnvironment.PRODUCTION -> productionSecret
     }
 
-    /** The server links and holds these banks: fake ones once the switch is on, real ones once they've moved. */
-    fun onServer(environment: PlaidEnvironment) = when (environment) {
-        PlaidEnvironment.SANDBOX -> useServer
-        PlaidEnvironment.PRODUCTION -> environment in moved
-    }
+    /** The server has keys for these banks, or an old copy on this phone is waiting to move there. */
+    fun hasKeys(environment: PlaidEnvironment) = environment in serverKeys || environment in moved || secret(environment).isNotEmpty()
 
-    /** Someone holds keys for these banks: the phone, or the server after a move. */
-    fun hasKeys(environment: PlaidEnvironment) = secret(environment).isNotEmpty() || environment in moved
-
-    /** Banks of this kind whose tokens are on the phone. */
+    /** Banks of this kind whose old tokens are still on the phone. */
     fun phoneBanks(environment: PlaidEnvironment) = banks.filter { it.environment == environment }
 
-    override fun toString() = "FinanceState" // Holds keys, so never print it.
+    /** This phone still holds an old copy of keys or tokens of this kind. */
+    fun hasPhoneCopy(environment: PlaidEnvironment) =
+        phoneBanks(environment).isNotEmpty() || secret(environment).isNotEmpty() || pending.any { !it.onServer && it.environment == environment }
+
+    override fun toString() = "FinanceState" // Can hold keys, so never print it.
 }
 
 enum class SetupStep { ACCOUNT, KEYS, PACKAGE, SANDBOX, PRODUCTION, DONE }
 
 fun setupStep(state: FinanceState): SetupStep = when {
     state.hasKeys(PlaidEnvironment.PRODUCTION) && state.packageReady -> SetupStep.DONE
-    state.sandboxSecret.isEmpty() && !state.hasAccount -> SetupStep.ACCOUNT
-    state.sandboxSecret.isEmpty() -> SetupStep.KEYS
+    !state.hasKeys(PlaidEnvironment.SANDBOX) && !state.hasAccount -> SetupStep.ACCOUNT
+    !state.hasKeys(PlaidEnvironment.SANDBOX) -> SetupStep.KEYS
     !state.packageReady -> SetupStep.PACKAGE
     !state.sandboxDone -> SetupStep.SANDBOX
     else -> SetupStep.PRODUCTION
 }
 
-/** Records a bank the user just linked, before asking for its token. */
+/** Records a bank the user just linked, before the server gets its token. */
 fun FinanceState.withPending(link: PendingLink): FinanceState {
     val real = link.environment == PlaidEnvironment.PRODUCTION
     return copy(pending = pending + link, productionLinks = productionLinks + if (real) 1 else 0)
-}
-
-fun FinanceState.withBank(link: PendingLink, bank: LinkedBank): FinanceState {
-    val real = bank.environment == PlaidEnvironment.PRODUCTION
-    return copy(
-        pending = pending - link,
-        banks = banks.filter { it.itemId != bank.itemId } + bank,
-        sandboxDone = sandboxDone || !real,
-        backedUp = backedUp && !real
-    )
-}
-
-/** Adds banks from a backup. Keeps whichever link count is higher, so it never promises links that are gone. */
-fun FinanceState.withBackup(backup: TokenBackup): FinanceState {
-    val known = banks.map { it.itemId }.toSet()
-    return copy(
-        banks = banks + backup.banks.filter { it.itemId !in known },
-        productionLinks = maxOf(productionLinks, backup.productionLinks)
-    )
 }
 
 fun FinanceState.toJson(): String = JSONObject()
@@ -146,8 +128,7 @@ fun FinanceState.toJson(): String = JSONObject()
         JSONObject().put("public_token", it.publicToken).put("name", it.name).put("environment", it.environment.name).put("on_server", it.onServer)
     }))
     .put("production_links", productionLinks)
-    .put("backed_up", backedUp)
-    .put("use_server", useServer)
+    .put("server_keys", JSONArray(serverKeys.map { it.name }))
     .put("moved", JSONArray(moved.map { it.name }))
     .toString()
 
@@ -156,9 +137,9 @@ fun financeState(json: String): FinanceState {
     return FinanceState(
         userId = saved.getString("user_id"),
         hasAccount = saved.getBoolean("has_account"),
-        clientId = saved.getString("client_id"),
-        sandboxSecret = saved.getString("sandbox_secret"),
-        productionSecret = saved.getString("production_secret"),
+        clientId = saved.optString("client_id"),
+        sandboxSecret = saved.optString("sandbox_secret"),
+        productionSecret = saved.optString("production_secret"),
         packageReady = saved.getBoolean("package_ready"),
         sandboxDone = saved.getBoolean("sandbox_done"),
         environment = PlaidEnvironment.valueOf(saved.getString("environment")),
@@ -167,11 +148,14 @@ fun financeState(json: String): FinanceState {
             PendingLink(it.getString("public_token"), it.getString("name"), PlaidEnvironment.valueOf(it.getString("environment")), it.optBoolean("on_server"))
         },
         productionLinks = saved.getInt("production_links"),
-        backedUp = saved.getBoolean("backed_up"),
-        useServer = saved.optBoolean("use_server"), // Missing before 1.0.34.
-        moved = saved.optJSONArray("moved")?.let { names -> (0 until names.length()).map { PlaidEnvironment.valueOf(names.getString(it)) }.toSet() }.orEmpty()
+        // Older versions sent test keys to the server with a switch, which "use_server" remembers.
+        serverKeys = environments(saved.optJSONArray("server_keys")) + if (saved.optBoolean("use_server")) setOf(PlaidEnvironment.SANDBOX) else emptySet(),
+        moved = environments(saved.optJSONArray("moved"))
     )
 }
+
+private fun environments(names: JSONArray?): Set<PlaidEnvironment> =
+    names?.let { (0 until it.length()).map { index -> PlaidEnvironment.valueOf(it.getString(index)) }.toSet() }.orEmpty()
 
 fun banksToJson(banks: List<LinkedBank>) = JSONArray(banks.map {
     JSONObject().put("item_id", it.itemId).put("name", it.name).put("access_token", it.accessToken).put("environment", it.environment.name)
