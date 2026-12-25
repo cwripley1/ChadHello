@@ -2,6 +2,14 @@ package io.github.cwripley1.chadhello.shared
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.app.ActivityOptionsCompat
+import java.io.File
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -50,10 +58,37 @@ val NoAddresses: suspend (Context, String) -> FoundAddress? = { _, _ -> null }
 fun ComposeContentTestRule.openApp(
     google: GoogleAccounts = FakeGoogleAccount(),
     addresses: suspend (Context, String) -> FoundAddress? = NoAddresses,
-    server: FakeChadHelloServer? = null
+    server: FakeChadHelloServer? = null,
+    photos: List<Uri>? = null
 ) {
     FakeAndroidKeyStore.install()
-    setContent { App(google, addresses, server?.address ?: NO_SERVER) }
+    setContent {
+        if (photos == null) App(google, addresses, server?.address ?: NO_SERVER)
+        else CompositionLocalProvider(LocalActivityResultRegistryOwner provides PickedPhotos(photos)) {
+            App(google, addresses, server?.address ?: NO_SERVER)
+        }
+    }
+}
+
+/**
+ * Answers every screen the app opens for a result with [photos], as if they were picked in Android's photo picker.
+ * Only for tests that pick photos, since it answers any other screen the same way.
+ */
+class PickedPhotos(photos: List<Uri>) : ActivityResultRegistryOwner {
+    override val activityResultRegistry = object : ActivityResultRegistry() {
+        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+            dispatchResult(requestCode, photos)
+        }
+    }
+}
+
+/** A made-up plant photo, a green square, saved where the app can open it. */
+fun samplePlantPhoto(): Uri {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val file = File(context.cacheDir, "sample-plant.jpg")
+    val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(60, 140, 70)) }
+    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    return Uri.fromFile(file)
 }
 
 /** Refuses every connection, so a test without a [FakeChadHelloServer] can never reach the real server. */

@@ -21,6 +21,7 @@ import io.github.cwripley1.chadhello.shared.FakeChadHelloServer
 import io.github.cwripley1.chadhello.shared.FakeServerReplies
 import io.github.cwripley1.chadhello.homes.sampleAddress
 import io.github.cwripley1.chadhello.shared.openApp
+import io.github.cwripley1.chadhello.shared.samplePlantPhoto
 import io.github.cwripley1.chadhello.shared.signedInWithSession
 import io.github.cwripley1.chadhello.shared.waitForShown
 import io.github.cwripley1.chadhello.shared.signedInBefore
@@ -176,6 +177,17 @@ class ScreenshotTest {
         capture("botany_adding_keys", dark)
     }
 
+    private fun botanyResult(dark: Boolean) {
+        theme(dark)
+        FakeServerReplies.plantNetOnly(server)
+        signedInWithSession("Test User")
+        compose.openApp(server = server, photos = listOf(samplePlantPhoto()))
+        tab("Botany").performClick()
+        compose.waitForText("Choose photos").performClick()
+        compose.waitForText("Pl@ntNet's closest matches")
+        capture("botany_result", dark)
+    }
+
     private fun botanySignedOut(dark: Boolean) {
         theme(dark)
         compose.openApp(server = server)
@@ -272,6 +284,8 @@ class ScreenshotTest {
     @Test fun botanyNoKeysDark() = botanyNoKeys(dark = true)
     @Test fun botanyAddingKeysLight() = botanyAddingKeys(dark = false)
     @Test fun botanyAddingKeysDark() = botanyAddingKeys(dark = true)
+    @Test fun botanyResultLight() = botanyResult(dark = false)
+    @Test fun botanyResultDark() = botanyResult(dark = true)
     @Test fun botanySignedOutLight() = botanySignedOut(dark = false)
     @Test fun botanySignedOutDark() = botanySignedOut(dark = true)
     @Test fun settingsConnectionsLight() = settingsConnections(dark = false)

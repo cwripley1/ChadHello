@@ -12,16 +12,20 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.cwripley1.chadhello.shared.FakeChadHelloServer
 import io.github.cwripley1.chadhello.shared.FakeServerReplies
 import io.github.cwripley1.chadhello.shared.openApp
+import io.github.cwripley1.chadhello.shared.samplePlantPhoto
 import io.github.cwripley1.chadhello.shared.signedInWithSession
 import io.github.cwripley1.chadhello.shared.waitForShown
 import io.github.cwripley1.chadhello.shared.waitForText
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.GraphicsMode
 
 /** Screen tests: the Botany tab, signed in with a fake session, against a fake server. */
 @RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE) // Opens a real JPEG.
 class BotanyScreenTest {
     @get:Rule
     val compose = createComposeRule()
@@ -75,6 +79,19 @@ class BotanyScreenTest {
         compose.waitForText("Choose photos")
         compose.waitForText("Add your Claude key too").performClick()
         compose.waitForText("Add your Claude key").assertIsDisplayed()
+    }
+
+    @Test
+    fun identifiesAPlantFromAPhoto() {
+        FakeServerReplies.plantNetOnly(server)
+        signedInWithSession()
+        compose.openApp(server = server, photos = listOf(samplePlantPhoto()))
+        compose.onNode(hasText("Botany") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+        compose.waitForText("Choose photos").performClick()
+        compose.waitForText("Pl@ntNet's closest matches").assertIsDisplayed()
+        compose.waitForText("Desert marigold", substring = true).assertExists()
+        compose.onNodeWithText("Share PDF report").assertExists()
+        assertTrue(server.requests.contains("POST /botany/plantnet"))
     }
 
     @Test
