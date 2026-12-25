@@ -9,9 +9,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.cwripley1.chadhello.homes.sampleAddress
 import io.github.cwripley1.chadhello.shared.openApp
 import io.github.cwripley1.chadhello.shared.signedInBefore
 import io.github.cwripley1.chadhello.shared.waitForText
@@ -97,6 +99,24 @@ class ScreenshotTest {
         capture(if (signedIn) "settings_signed_in" else "settings_signed_out", dark)
     }
 
+    private fun homesTyping(dark: Boolean) {
+        theme(dark)
+        signedInBefore("Test User")
+        compose.openApp()
+        compose.onNodeWithText("Paste or type an address").performTextInput("4021 E Sample Dr")
+        capture("homes_typing", dark)
+    }
+
+    private fun homesResult(dark: Boolean) {
+        theme(dark)
+        signedInBefore("Test User")
+        compose.openApp(addresses = { _, _ -> sampleAddress })
+        compose.onNodeWithText("Paste or type an address").performTextInput("4021 E Sample Dr")
+        compose.onNodeWithContentDescription("Look up address").performClick()
+        compose.waitForText("Sample Elementary")
+        capture("homes_result", dark)
+    }
+
     @Test fun signInLight() = signInScreen(dark = false)
     @Test fun signInDark() = signInScreen(dark = true)
     @Test fun homesSignedOutLight() = homesSignedOut(dark = false)
@@ -107,6 +127,10 @@ class ScreenshotTest {
     @Test fun botanyDark() = botany(dark = true)
     @Test fun financeLight() = finance(dark = false)
     @Test fun financeDark() = finance(dark = true)
+    @Test fun homesTypingLight() = homesTyping(dark = false)
+    @Test fun homesTypingDark() = homesTyping(dark = true)
+    @Test fun homesResultLight() = homesResult(dark = false)
+    @Test fun homesResultDark() = homesResult(dark = true)
     @Test fun settingsSignedInLight() = settings(dark = false, signedIn = true)
     @Test fun settingsSignedInDark() = settings(dark = true, signedIn = true)
     @Test fun settingsSignedOutLight() = settings(dark = false, signedIn = false)
