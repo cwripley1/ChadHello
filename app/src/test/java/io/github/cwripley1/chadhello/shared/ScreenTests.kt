@@ -1,0 +1,67 @@
+package io.github.cwripley1.chadhello.shared
+
+import android.app.Activity
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import io.github.cwripley1.chadhello.signin.AppStart
+import io.github.cwripley1.chadhello.signin.GoogleAccounts
+import io.github.cwripley1.chadhello.signin.LocalGoogleAccounts
+import io.github.cwripley1.chadhello.signin.SignedIn
+import io.github.cwripley1.chadhello.ui.theme.MyApplicationTheme
+
+/** Stands in for Google in screen tests. Signing in always works as [name], with no server session. */
+class FakeGoogleAccount(val name: String = "Test User") : GoogleAccounts {
+    var signIns = 0
+        private set
+    var signOuts = 0
+        private set
+
+    override suspend fun signIn(activity: Activity): SignedIn {
+        signIns++
+        return SignedIn(name, session = null)
+    }
+
+    override suspend fun signOut(context: Context) {
+        signOuts++
+    }
+}
+
+/**
+ * Opens the whole app as it starts on a phone, with [google] in place of Google, a [FakeAndroidKeyStore]
+ * and the app's fixed colors.
+ */
+fun ComposeContentTestRule.openApp(google: GoogleAccounts = FakeGoogleAccount()) {
+    FakeAndroidKeyStore.install()
+    setContent { App(google) }
+}
+
+@Composable
+private fun App(google: GoogleAccounts) {
+    MyApplicationTheme(dynamicColor = false) {
+        CompositionLocalProvider(LocalGoogleAccounts provides google) { AppStart() }
+    }
+}
+
+/** Saves a sign-in from an earlier launch, so [openApp] starts signed in as [name]. [sessionExpiresAt] is in seconds. */
+fun signedInBefore(name: String = "Test User", sessionExpiresAt: Long? = null) {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    context.getSharedPreferences("google_account", Context.MODE_PRIVATE).edit()
+        .putString("name", name)
+        .apply { sessionExpiresAt?.let { putLong("session_expires", it) } }
+        .commit()
+}
+
+/**
+ * Waits until [text] is on screen, then returns it. Use it after anything that loads or saves in the background,
+ * such as signing in or opening Finance, because the test doesn't wait for that work by itself.
+ */
+fun ComposeContentTestRule.waitForText(text: String, substring: Boolean = false): SemanticsNodeInteraction {
+    waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text, substring).fetchSemanticsNodes().isNotEmpty() }
+    return onNodeWithText(text, substring)
+}
