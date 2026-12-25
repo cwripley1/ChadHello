@@ -7,15 +7,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Moves the banks this phone holds for one environment to the server, without linking them again, which would use up
- * more of Plaid's real links. [server] decides the environment. [finishPhoneLinks] gets the token for any bank whose
- * link on the phone was cut short. [update] changes what [FinanceStore] holds.
+ * Moves the keys and banks an older version of the app kept on this phone to the server, without linking them again,
+ * which would use up more of Plaid's real links. [server] decides the environment. [update] changes what
+ * [FinanceStore] holds.
  *
  * Every step is safe to repeat: the server saves each bank once, by Plaid's ID for it, and keeps the higher link count.
  */
 class BankMove(
     private val server: ServerFinanceRepository,
-    private val finishPhoneLinks: suspend () -> Unit,
     private val update: suspend ((FinanceState) -> FinanceState) -> FinanceState
 ) {
     private val environment = server.environment
@@ -24,11 +23,11 @@ class BankMove(
     suspend fun move(): FinanceState = withContext(NonCancellable) {
         moving.withLock {
             copy()
-            update { it.copy(moved = it.moved + environment, useServer = it.useServer || environment == PlaidEnvironment.SANDBOX) }
+            update { it.copy(moved = it.moved + environment, serverKeys = it.serverKeys + environment) }
         }
     }
 
-    /** Copies and checks everything again, then deletes what the phone held. Real banks also lose the phone's Plaid secret. */
+    /** Copies and checks everything again, then deletes what the phone held of this kind: tokens and the Plaid secret. */
     suspend fun deletePhoneCopy(): FinanceState = withContext(NonCancellable) {
         moving.withLock {
             if (environment !in update { it }.moved) throw ServiceException("Move your banks to your server first.")
@@ -37,10 +36,13 @@ class BankMove(
                 // A bank restored or linked on the phone meanwhile wasn't checked, so it stays.
                 val kept = saved.banks.filterNot { it.environment == environment && it.itemId in checked }
                 val real = environment == PlaidEnvironment.PRODUCTION
+                val sandboxSecret = if (real) saved.sandboxSecret else ""
+                val productionSecret = if (real) "" else saved.productionSecret
                 saved.copy(
                     banks = kept,
-                    productionSecret = if (real) "" else saved.productionSecret,
-                    backedUp = saved.backedUp || (real && kept.none { it.environment == environment })
+                    sandboxSecret = sandboxSecret,
+                    productionSecret = productionSecret,
+                    clientId = if (sandboxSecret.isEmpty() && productionSecret.isEmpty()) "" else saved.clientId
                 )
             }
         }
@@ -48,11 +50,11 @@ class BankMove(
 
     /** Returns the banks it copied, all of which loaded through the server. */
     private suspend fun copy(): List<LinkedBank> {
-        finishPhoneLinks()
         val state = update { it }
-        val waiting = state.pending.filter { !it.onServer && it.environment == environment }
-        if (waiting.isNotEmpty()) throw ServiceException("Still linking ${waiting.joinToString { it.name }}. Pull down to finish it, then try again.")
-        if (state.secret(environment).isNotEmpty()) server.saveKeys(state)
+        if (state.secret(environment).isNotEmpty()) server.saveKeys(state.clientId, state.secret(environment))
+        // A link the phone never finished goes to the server, which can finish it with the keys it now has.
+        update { saved -> saved.copy(pending = saved.pending.map { if (it.environment == environment) it.copy(onServer = true) else it }) }
+        server.finishPending()
         if (environment == PlaidEnvironment.PRODUCTION) server.addRealLinks(state.productionLinks)
         val banks = state.phoneBanks(environment)
         val failed = banks.filter { bank -> server.load(server.importBank(bank)).accounts.isEmpty() }

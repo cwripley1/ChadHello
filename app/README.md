@@ -6,13 +6,13 @@ The code is in `src/main/java/io/github/cwripley1/chadhello/`, in one folder per
 
 ## Keys and saved data
 
-Botany's keys live only on the [server](../server/README.md). What the phone still saves is encrypted by `PhoneCipher.kt`, and these preference files are kept out of Android's backups:
+Plaid keys, bank tokens and Botany's keys live only on the [server](../server/README.md). What the phone still saves is encrypted by `PhoneCipher.kt`, and these preference files are kept out of Android's backups:
 
 | File | Holds |
 |---|---|
 | `google_account` | The signed-in person's name, their server session, and whether the server was full |
 | `claude_key` | Claude and Pl@ntNet keys saved by older versions of the app. `OldPhoneKeys` in `Keys.kt` only reads them to move them to the server, then deletes them |
-| `finance` | Plaid keys and bank tokens |
+| `finance` | Finance's setup progress, links that aren't finished yet, and old copies of Plaid keys and bank tokens from older versions, waiting to move |
 
 The backup rules in `src/main/res/xml/` list these files by name, so rename both together and add any new private file there.
 
@@ -20,7 +20,7 @@ The backup rules in `src/main/res/xml/` list these files by name, so rename both
 
 `GoogleSignIn.kt` uses Android's Credential Manager, then `SignInServer.kt` signs in to the [server](../server/README.md). Signing in adds a greeting, and a server session that Botany and Finance use.
 
-- **It's optional.** Keep the skip button. Homes works without it. Botany needs it, because it keeps keys only on the server, and `serverNeed` in `ServerAccess.kt` says why when it can't be used.
+- **It's optional.** Keep the skip button. Homes works without it. Botany and Finance need it, because they keep keys and tokens only on the server, and `serverNeed` in `ServerAccess.kt` says why when it can't be used.
 - **The server takes 5 accounts.** Once it's full it refuses new ones with `server_full`, and the app says so instead of asking the person to sign in again.
 - **It works without the server.** If the server is down or doesn't accept the account, the person is still signed in to the app, without a session. They get one by signing out and in again once the server accepts them.
 - **Sessions run out.** The server decides when. The app checks at launch and asks the person to sign in again, but keeps their name and everything else working.
@@ -89,30 +89,25 @@ Up to 5 photos of one plant go to two services. Pl@ntNet (`PlantNet.kt`) gives i
 
 ## Finance
 
-Shows bank, card and investment accounts through Plaid, with each user's own keys. There are two ways to reach it, and both can be in use at once:
+Shows bank, card and investment accounts through Plaid, with each user's own keys. `ServerFinanceRepository` asks the [server](../server/README.md), which keeps the keys and bank tokens and calls Plaid. The phone never keeps either. Without a server session, Finance shows why and nothing else.
 
-| | Calls Plaid from | Used for |
-|---|---|---|
-| `PhoneFinanceRepository` | The phone | Everything for anyone without a server session, and banks that haven't moved |
-| `ServerFinanceRepository` | The [server](../server/README.md) | Fake banks once someone signed in turns on **Link fake banks through my server**, and real banks once they've moved |
-
-**Moving banks to the server** (`BankMove.kt`): someone signed in presses **Move to server**, for real or fake banks.
-
-1. It finishes any link that was cut short, then sends that kind's Plaid keys, the banks' tokens and, for real banks, the count of real links used.
-2. It checks that every bank loads through the server. Only then does the server take over, and new banks of that kind link through it.
-3. The phone keeps its copy until the user presses **Delete the phone's copy**, which checks every bank again first. For real banks it also deletes the Production secret. Sandbox keys stay, so the server switch can still be turned off.
-
-Every step is safe to repeat, because the server saves each bank once. The other kind of bank never moves with it.
-
-- **Never ship a shared Plaid key.** Plaid says not to create link tokens or keep access tokens in a mobile app. It's only acceptable here because everyone uses their own keys.
-- **Keep Plaid calls behind the `FinanceRepository` interface.** It never hands out tokens, so the screen doesn't care who holds them.
-- **Send keys and tokens to the server only when the user asks,** with the switch or **Move to server**.
-- **Never lose a linked bank.** Plaid's free Trial allows 10 real banks ever, and removing one doesn't give its place back. Save the public token before exchanging it, never drop a finished link, and never delete saved data just because it can't be decrypted.
+- **Keys go straight to the server.** Setup sends them with `PUT /plaid/keys`, and the server checks them with Plaid first. `serverKeys` in `FinanceState` remembers which kinds the server has.
+- **Keep Plaid calls behind the `FinanceRepository` interface.** It never hands out tokens, so the screen doesn't see one.
+- **Never lose a linked bank.** Plaid's free Trial allows 10 real banks ever, and removing one doesn't give its place back. The phone saves each finished link's public token until the server confirms it, so a dropped connection doesn't waste it. Never delete saved data just because it can't be decrypted.
 - **Don't save balances or transactions.** They stay in memory.
-- **Backups:** `TokenBackup.kt` makes a password-protected file without the Plaid keys. Keep it able to read version 1 files.
-- **The lock only hides the screen.** `FinanceLock.kt` doesn't tie the encryption key to the fingerprint, because Android erases such a key when the screen lock changes, and the tokens would be lost.
+- **The lock only hides the screen.** `FinanceLock.kt` doesn't tie the encryption key to the fingerprint, because Android erases such a key when the screen lock changes.
 
-**Testing:** use Plaid's Sandbox, with `user_good` and `pass_good`. Link real banks only in the released app, because uninstalling the debug or staging app erases its tokens. Each build's app ID must be on Plaid's list of allowed Android package names. `PlaidSetup.kt` holds the setup steps users see.
+**Copies from older versions** (`BankMove.kt`): older versions kept Plaid keys and bank tokens on the phone. For those, Finance offers **Move to server**, for real or fake banks.
+
+1. It sends that kind's Plaid keys, hands over any link the phone never finished, and for real banks the count of real links used.
+2. It hands over each bank's token and checks that every bank loads through the server. Nothing is linked again.
+3. The phone keeps its copy until the user presses **Delete the phone's copy**, which checks every bank again first, then deletes the tokens and that kind's secret.
+
+Every step is safe to repeat, because the server saves each bank once. Remove the move and `TokenBackup`'s restore once nobody can still have an old copy.
+
+**Backups:** `TokenBackup.kt` reads the password-protected files older versions saved, and hands their banks to the server with `POST /plaid/banks/import`. The app no longer writes them. Keep it able to read version 1 files.
+
+**Testing:** use Plaid's Sandbox, with `user_good` and `pass_good`. Each build's app ID must be on Plaid's list of allowed Android package names. `PlaidSetup.kt` holds the setup steps users see.
 
 ## Updates and sharing
 

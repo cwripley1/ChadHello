@@ -60,7 +60,7 @@ fun PlaidSetup(state: FinanceState, busy: Boolean, actions: SetupActions) {
                 SetupStep.KEYS -> KeysStep(busy, actions)
                 SetupStep.PACKAGE -> PackageStep(busy, actions)
                 SetupStep.SANDBOX -> SandboxStep(busy, actions)
-                SetupStep.PRODUCTION -> ProductionStep(state.clientId, busy, actions)
+                SetupStep.PRODUCTION -> ProductionStep(busy, actions)
                 SetupStep.DONE -> Unit
             }
         }
@@ -140,7 +140,7 @@ private fun SandboxStep(busy: Boolean, actions: SetupActions) {
 }
 
 @Composable
-private fun ProductionStep(clientId: String, busy: Boolean, actions: SetupActions) {
+private fun ProductionStep(busy: Boolean, actions: SetupActions) {
     Title("Turn on real banks")
     // Someone can stay on fake banks for a while, so this waits until they want it.
     var open by rememberSaveable { mutableStateOf(false) }
@@ -151,8 +151,8 @@ private fun ProductionStep(clientId: String, busy: Boolean, actions: SetupAction
     Text(
         "1. Tap Apply for Trial and fill in the form. Read Plaid's terms before you accept them.\n" +
             "2. Tap Open Launch Center and finish the Link setup steps.\n" +
-            "3. When Plaid turns on the Trial, tap Open Keys page and copy the Production secret.\n" +
-            "4. Paste it here."
+            "3. When Plaid turns on the Trial, tap Open Keys page and copy the client_id and the Production secret.\n" +
+            "4. Paste them here."
     )
     Small(
         "Pick the Trial, not full Production access. Full access is paid, and you can't go back to the Trial afterward. " +
@@ -161,7 +161,7 @@ private fun ProductionStep(clientId: String, busy: Boolean, actions: SetupAction
     PageButton("Apply for Trial", TRIAL_PAGE)
     PageButton("Open Launch Center", LAUNCH_PAGE)
     PageButton("Open Keys page", KEYS_PAGE)
-    KeyForm(clientId, PlaidEnvironment.PRODUCTION, busy, actions)
+    KeyForm(null, PlaidEnvironment.PRODUCTION, busy, actions)
 }
 
 /** Asks for the client ID too when [savedClientId] is null. */
@@ -192,7 +192,7 @@ private fun KeyForm(savedClientId: String?, environment: PlaidEnvironment, busy:
             if (idProblem == null && secretProblem == null) actions.saveKeys(clientId.trim(), secret.trim(), environment)
         }
     ) { Text(if (busy) "Checking…" else "Check and save") }
-    Small("Your keys are encrypted on this phone and sent only to Plaid.")
+    Small("Your server checks the keys with Plaid, then keeps them encrypted. They never come back to this phone.")
 }
 
 @Composable

@@ -16,7 +16,7 @@ class ServerFinanceRepositoryTest {
     private val replies = fake.replies
     private val requests = fake.requests
     private var session: String? = "session"
-    private var state = FinanceState(clientId = "client", sandboxSecret = "sandbox-secret", productionSecret = "real-secret", useServer = true)
+    private var state = FinanceState(clientId = "client", sandboxSecret = "sandbox-secret", productionSecret = "real-secret")
     private val repository = ServerFinanceRepository("app.id", { session }, { change -> change(state).also { state = it } }, fake.address)
 
     @After
@@ -30,7 +30,7 @@ class ServerFinanceRepositoryTest {
     @Test
     fun sendsOnlyTheSandboxKeys() = runBlocking {
         replies += 200 to """{"ok":true}"""
-        repository.saveKeys(state)
+        repository.saveKeys(state.clientId, state.sandboxSecret)
         assertEquals("PUT /plaid/keys HTTP/1.1", requests.single().line)
         assertEquals("Bearer session", requests.single().authorization)
         val body = JSONObject(requests.single().body)
@@ -41,7 +41,7 @@ class ServerFinanceRepositoryTest {
     @Test
     fun aRealBankRepositorySendsOnlyTheRealKeys() = runBlocking {
         replies += 200 to """{"ok":true}"""
-        ServerFinanceRepository("app.id", { session }, { change -> change(state).also { state = it } }, fake.address, PlaidEnvironment.PRODUCTION).saveKeys(state)
+        ServerFinanceRepository("app.id", { session }, { change -> change(state).also { state = it } }, fake.address, PlaidEnvironment.PRODUCTION).saveKeys(state.clientId, state.productionSecret)
         val body = JSONObject(requests.single().body)
         assertEquals("production client real-secret", "${body["environment"]} ${body["clientId"]} ${body["secret"]}")
         assertFalse(requests.single().body.contains("sandbox-secret"))
@@ -178,7 +178,7 @@ class ServerFinanceRepositoryTest {
     @Test
     fun explainsWhatToDo() {
         replies += 400 to """{"error":"invalid_keys"}"""
-        assertTrue(failure(PlaidException::class.java) { repository.saveKeys(state) }.contains("didn't accept your keys"))
+        assertTrue(failure(PlaidException::class.java) { repository.saveKeys(state.clientId, state.sandboxSecret) }.contains("didn't accept your keys"))
         replies += 409 to """{"error":"no_keys"}"""
         assertTrue(failure(ServiceException::class.java) { repository.startLink(LinkKind.BANK) }.contains("off and on again"))
         replies += 401 to """{"error":"signed_out"}"""
@@ -188,16 +188,38 @@ class ServerFinanceRepositoryTest {
     }
 
     @Test
-    fun remembersTheServerChoiceAndItsLinks() {
-        val saved = state.copy(userId = "u", pending = listOf(PendingLink("p", "Bank", PlaidEnvironment.SANDBOX, onServer = true)))
+    fun remembersTheServersKeysAndItsLinks() {
+        val saved = state.copy(userId = "u", serverKeys = setOf(PlaidEnvironment.SANDBOX), pending = listOf(PendingLink("p", "Bank", PlaidEnvironment.SANDBOX, onServer = true)))
         assertEquals(saved, financeState(saved.toJson()))
         // Saved by a version from before the server existed.
         val old = JSONObject(saved.toJson()).apply {
-            remove("use_server")
+            remove("server_keys")
             getJSONArray("pending").getJSONObject(0).remove("on_server")
         }
         val read = financeState(old.toString())
-        assertFalse(read.useServer)
+        assertTrue(read.serverKeys.isEmpty())
         assertFalse(read.pending.single().onServer)
+    }
+
+    @Test
+    fun saysWhichKeysTheServerHas() = runBlocking {
+        replies += 200 to """{"sandbox":true,"production":false}"""
+        assertEquals(setOf(PlaidEnvironment.SANDBOX), repository.savedKeys())
+        assertEquals("GET /plaid/keys HTTP/1.1", requests.single().line)
+    }
+
+    @Test
+    fun restoresABackupToTheServer() = runBlocking {
+        val real = ServerFinanceRepository("app.id", { session }, { change -> change(state).also { state = it } }, fake.address, PlaidEnvironment.PRODUCTION)
+        val banks = listOf(
+            LinkedBank("i1", "Real Bank", "access-production-one", PlaidEnvironment.PRODUCTION),
+            LinkedBank("i2", "Fake Bank", "access-sandbox-two", PlaidEnvironment.SANDBOX)
+        )
+        replies += 200 to """{"used":4}"""
+        replies += 200 to """{"id":"s1"}"""
+        replies += 200 to """{"id":"s2"}"""
+        assertEquals(2, restoreToServer(TokenBackup(banks, 4)) { if (it == PlaidEnvironment.PRODUCTION) real else repository })
+        assertEquals(listOf("POST /plaid/real-links", "POST /plaid/banks/import", "POST /plaid/banks/import"), requests.map { it.line.removeSuffix(" HTTP/1.1") })
+        assertEquals("access-sandbox-two", JSONObject(requests[2].body)["accessToken"])
     }
 }

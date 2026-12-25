@@ -21,13 +21,11 @@ class BankMoveTest {
     private val fakeBank = LinkedBank("item-3", "Fake Bank", "access-sandbox-token-three", PlaidEnvironment.SANDBOX)
     private var state = FinanceState(
         clientId = "client", sandboxSecret = "sandbox-secret", productionSecret = "real-secret", packageReady = true,
-        environment = real, banks = listOf(fakeBank, checking, brokerage), productionLinks = 3, backedUp = false
+        environment = real, banks = listOf(fakeBank, checking, brokerage), productionLinks = 3
     )
     private val update: suspend ((FinanceState) -> FinanceState) -> FinanceState = { change -> change(state).also { state = it } }
-    private val steps = mutableListOf<String>()
     private fun mover(environment: PlaidEnvironment = real) = BankMove(
         ServerFinanceRepository("app.id", { "session" }, update, fake.address, environment),
-        { steps += "finished phone links" },
         update
     )
 
@@ -54,7 +52,6 @@ class BankMoveTest {
     fun movesTheRealBanksAndLeavesTheTestBankOut() = runBlocking {
         serverAccepts()
         mover().move()
-        assertEquals(listOf("finished phone links"), steps)
         assertEquals(
             listOf("PUT /plaid/keys", "POST /plaid/real-links", "POST /plaid/banks/import", "GET /plaid/banks/s1", "POST /plaid/banks/import", "GET /plaid/banks/s2"),
             requests.map { it.line.removeSuffix(" HTTP/1.1") }
@@ -65,7 +62,7 @@ class BankMoveTest {
         assertEquals("access-production-token-one Checking Bank", JSONObject(requests[2].body).let { "${it["accessToken"]} ${it["name"]}" })
         assertTrue(requests.none { it.body.contains("sandbox") })
         assertEquals(setOf(real), state.moved)
-        assertFalse(state.useServer)
+        assertEquals(setOf(real), state.serverKeys)
         // The phone keeps its copy until the user deletes it.
         assertEquals(listOf(fakeBank, checking, brokerage), state.banks)
         assertEquals("real-secret", state.productionSecret)
@@ -108,12 +105,20 @@ class BankMoveTest {
     }
 
     @Test
-    fun finishesLinksBeforeMoving() {
+    fun handsALinkThePhoneNeverFinishedToTheServer() = runBlocking {
         state = state.copy(pending = listOf(PendingLink("public-production-x", "New Bank", real)))
-        assertTrue(failure { mover().move() }.startsWith("Still linking New Bank"))
-        assertEquals(listOf("finished phone links"), steps)
-        assertTrue(requests.isEmpty())
-        assertTrue(state.moved.isEmpty())
+        replies += 200 to """{"ok":true}"""
+        replies += 200 to """{"id":"s9","name":"New Bank","environment":"production"}"""
+        replies += 200 to """{"used":4}"""
+        replies += 200 to """{"id":"s1","name":"Checking Bank","environment":"production"}"""
+        replies += loads
+        replies += 200 to """{"id":"s2","name":"Brokerage","environment":"production"}"""
+        replies += loads
+        mover().move()
+        assertEquals(listOf("PUT /plaid/keys", "POST /plaid/banks"), requests.take(2).map { it.line.removeSuffix(" HTTP/1.1") })
+        assertEquals("public-production-x", JSONObject(requests[1].body)["publicToken"])
+        assertTrue(state.pending.isEmpty())
+        assertEquals(setOf(real), state.moved)
     }
 
     @Test
@@ -127,8 +132,9 @@ class BankMoveTest {
         assertEquals(listOf(fakeBank), state.banks)
         assertEquals("", state.productionSecret)
         assertEquals("sandbox-secret", state.sandboxSecret)
-        assertTrue(state.backedUp)
+        assertEquals("client", state.clientId) // Still needed to move the test keys.
         assertTrue(state.hasKeys(real))
+        assertFalse(state.hasPhoneCopy(real))
         assertEquals(SetupStep.DONE, setupStep(state))
     }
 
@@ -152,8 +158,23 @@ class BankMoveTest {
         assertEquals(listOf("PUT /plaid/keys", "POST /plaid/banks/import", "GET /plaid/banks/s3"), requests.map { it.line.removeSuffix(" HTTP/1.1") })
         assertTrue(requests.none { it.body.contains("production") })
         assertEquals(setOf(PlaidEnvironment.SANDBOX), state.moved)
-        assertTrue(state.useServer)
-        assertFalse(state.onServer(real))
+        assertEquals(setOf(PlaidEnvironment.SANDBOX), state.serverKeys)
+    }
+
+    @Test
+    fun deletingBothCopiesForgetsTheClientId() = runBlocking {
+        state = state.copy(environment = PlaidEnvironment.SANDBOX, productionSecret = "", banks = listOf(fakeBank))
+        repeat(2) {
+            replies += 200 to """{"ok":true}"""
+            replies += 200 to """{"id":"s3","name":"Fake Bank","environment":"sandbox"}"""
+            replies += loads
+        }
+        mover(PlaidEnvironment.SANDBOX).move()
+        mover(PlaidEnvironment.SANDBOX).deletePhoneCopy()
+        assertEquals("", state.sandboxSecret)
+        assertEquals("", state.clientId)
+        assertTrue(state.banks.isEmpty())
+        assertTrue(state.hasKeys(PlaidEnvironment.SANDBOX))
     }
 
     @Test
