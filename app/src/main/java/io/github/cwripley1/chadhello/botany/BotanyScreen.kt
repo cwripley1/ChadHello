@@ -59,6 +59,7 @@ import androidx.core.content.ContextCompat
 import io.github.cwripley1.chadhello.homes.currentCity
 import io.github.cwripley1.chadhello.shared.ApiKeyCard
 import io.github.cwripley1.chadhello.R
+import io.github.cwripley1.chadhello.ui.FoldLink
 import io.github.cwripley1.chadhello.settings.LocalAppHub
 import io.github.cwripley1.chadhello.settings.SettingsContent
 import io.github.cwripley1.chadhello.settings.SettingsPart
@@ -311,22 +312,26 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
                 onAddKey = { showKeys = true }
             )
             if (saved.isNotEmpty()) {
-                Folded(if (tips) "Hide which photos work best" else "Which photos work best", tips) { tips = !tips }
-                if (tips) Text(
-                    "Take up to $MAX_PHOTOS_PER_PLANT photos of one plant, then choose them here:\n" +
-                        "1. The whole plant\n" +
-                        "2. A branch with leaves\n" +
-                        "3. The top of a leaf\n" +
-                        "4. The underside of a leaf\n" +
-                        "5. A flower or fruit, if it has any",
-                    Modifier.fillMaxWidth()
-                )
-                Folded(if (notes) "Hide where your photos are sent" else "Where your photos are sent", notes) { notes = !notes }
-                if (notes) Text(
-                    "Sends the photos you choose, without their location, to " + destinations(saved) +
-                        ". " + if (KeyService.CLAUDE in saved) "Claude also gets your current city and state as a hint." else "",
-                    style = MaterialTheme.typography.bodySmall
-                )
+                // The two links and their notes sit together, without the screen's wider gaps between them.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    FoldLink(if (tips) "Hide which photos work best" else "Which photos work best", tips) { tips = !tips }
+                    if (tips) Text(
+                        "Take up to $MAX_PHOTOS_PER_PLANT photos of one plant, then choose them here:\n" +
+                            "1. The whole plant\n" +
+                            "2. A branch with leaves\n" +
+                            "3. The top of a leaf\n" +
+                            "4. The underside of a leaf\n" +
+                            "5. A flower or fruit, if it has any",
+                        Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp)
+                    )
+                    FoldLink(if (notes) "Hide where your photos are sent" else "Where your photos are sent", notes) { notes = !notes }
+                    if (notes) Text(
+                        "Sends the photos you choose, without their location, to " + destinations(saved) +
+                            ". " + if (KeyService.CLAUDE in saved) "Claude also gets your current city and state as a hint." else "",
+                        Modifier.padding(start = 4.dp),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 place?.let { Text("Location hint: $it", style = MaterialTheme.typography.bodySmall) }
                 KeyService.entries.filter { it !in saved && it !in toMove }.forEach { missing ->
                     if (!showKeys) TextButton(onClick = { showKeys = true }) { Text("Add your ${missing.label} key too") }
@@ -569,9 +574,3 @@ private fun PhotoArea(hasKeys: Boolean, progress: String?, enabled: Boolean, onC
     }
 }
 
-/** A one-line button that opens or closes a note under it. */
-@Composable
-private fun Folded(label: String, open: Boolean, onClick: () -> Unit) =
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth().semantics { stateDescription = if (open) "Open" else "Closed" }) {
-        Text(label, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium)
-    }

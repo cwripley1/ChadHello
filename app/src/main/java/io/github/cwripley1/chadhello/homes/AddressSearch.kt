@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.cwripley1.chadhello.R
+import io.github.cwripley1.chadhello.ui.FoldLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -122,9 +123,7 @@ fun AddressSearch(finding: Boolean, onFindNearest: () -> Unit, modifier: Modifie
             keyboardActions = KeyboardActions(onSearch = { search() }),
             modifier = Modifier.fillMaxWidth()
         )
-        TextButton(onClick = { notes = !notes }) {
-            Text(if (notes) "Hide where your address is sent" else "Where your address is sent", style = MaterialTheme.typography.labelMedium)
-        }
+        FoldLink(if (notes) "Hide where your address is sent" else "Where your address is sent", notes) { notes = !notes }
         if (notes) {
             Text(
                 "Typing an address works anywhere in the US. Sends the address to Android's address service, and its location to the City of " +
