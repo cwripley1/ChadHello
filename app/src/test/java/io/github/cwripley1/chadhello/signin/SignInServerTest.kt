@@ -51,7 +51,27 @@ class SignInServerTest {
         val result = signInAs()
         assertEquals("Sam", result.name)
         assertNull(result.session)
+        assertFalse(result.serverFull)
         assertTrue(problems.isEmpty())
+    }
+
+    @Test
+    fun aFullServerStillSignsInAndSaysItsFull() {
+        replies += 200 to """{"nonce":"code"}"""
+        replies += 403 to """{"error":"server_full"}"""
+        val result = signInAs()
+        assertEquals("Sam", result.name)
+        assertNull(result.session)
+        assertTrue(result.serverFull)
+    }
+
+    @Test
+    fun saysWhyBotanyAndFinanceCantUseTheServer() {
+        assertNull(serverNeed("Sam", expired = false, hasSession = true, full = false))
+        assertTrue(serverNeed(null, expired = false, hasSession = false, full = false)!!.startsWith("Sign in with Google"))
+        assertTrue(serverNeed("Sam", expired = true, hasSession = false, full = false)!!.contains("ran out"))
+        assertTrue(serverNeed("Sam", expired = false, hasSession = false, full = true)!!.contains("is full"))
+        assertTrue(serverNeed("Sam", expired = false, hasSession = false, full = false)!!.contains("sign out"))
     }
 
     @Test
