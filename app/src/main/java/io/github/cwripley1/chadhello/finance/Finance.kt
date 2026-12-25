@@ -21,9 +21,31 @@ enum class LinkKind(val label: String, val product: String, val extra: String) {
     BROKERAGE("Brokerage or retirement", "investments", "transactions")
 }
 
-data class Account(val id: String, val name: String, val mask: String, val type: String, val balance: Double?, val currency: String) {
+/** [type] and [subtype] are Plaid's, such as "credit" and "credit card". */
+data class Account(
+    val id: String,
+    val name: String,
+    val mask: String,
+    val type: String,
+    val balance: Double?,
+    val currency: String,
+    val subtype: String = ""
+) {
     /** Cards and loans count against the total. */
     val isDebt get() = type == "credit" || type == "loan"
+
+    /** What the account adds to a total: its balance, or minus what's owed on a card or loan. */
+    val net get() = balance?.let { if (isDebt) -it else it }
+
+    /** A short word for the kind of account, from Plaid's subtype where it sent one. */
+    val kind get() = subtype.ifEmpty {
+        when (type) {
+            "depository" -> "bank account"
+            "credit" -> "credit card"
+            "investment", "brokerage" -> "investments"
+            else -> type
+        }
+    }.replaceFirstChar { it.uppercase() }
 }
 
 /** A positive [amount] is money going out, as Plaid sends it. */
@@ -171,7 +193,7 @@ fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObje
 fun netWorth(accounts: List<Account>): Map<String, Double> = accounts
     .filter { it.balance != null }
     .groupBy { it.currency }
-    .mapValues { (_, group) -> group.sumOf { (it.balance ?: 0.0) * if (it.isDebt) -1 else 1 } }
+    .mapValues { (_, group) -> group.sumOf { it.net ?: 0.0 } }
 
 fun money(amount: Double, currency: String): String {
     val format = NumberFormat.getCurrencyInstance(Locale.US)

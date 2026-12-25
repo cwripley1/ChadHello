@@ -8,6 +8,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.CardDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -303,8 +310,8 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -357,19 +364,18 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
                         Text("All your accounts in one place. The app can't move money.")
                         Button(enabled = !busy, onClick = { hub.adding = true }) { Text("Add a bank") }
                     }
-                    if (saved.environment == PlaidEnvironment.SANDBOX && banks.isNotEmpty()) {
-                        Text("Test mode: all of this is fake", color = MaterialTheme.colorScheme.primary)
-                    }
                     if (banks.isNotEmpty()) {
-                        TotalCard(banks.mapNotNull { data[it.id] })
+                        NetWorth(banks.mapNotNull { data[it.id] }, banks.size)
+                        if (saved.environment == PlaidEnvironment.SANDBOX) {
+                            Text("Test mode: all of this is fake", Modifier.fillMaxWidth().padding(horizontal = 4.dp), color = MaterialTheme.colorScheme.primary)
+                        }
                         banks.forEach { bank ->
                             key(bank.id) {
                                 BankCard(
                                     bank, data[bank.id], busy,
                                     onSignIn = {
                                         openPlaid { serverFor(bank.environment).startSignIn(bank.id).also { signingIn = bank.id } }
-                                    },
-                                    onRemove = { dialog = Dialog.ConfirmRemove(bank) }
+                                    }
                                 )
                             }
                         }
@@ -391,6 +397,14 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
                     }
                 }
             }
+        }
+        if (state != null && !unreadable && needsServer == null && open && banks.isNotEmpty() && !(setupOpen && state?.let(::setupStep) != SetupStep.DONE)) {
+            ExtendedFloatingActionButton(
+                onClick = { hub.adding = true },
+                icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                text = { Text("Add") },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
+            )
         }
     }
 
@@ -580,47 +594,95 @@ private fun AmountRow(name: String, amount: String, detail: String = "") {
     }
 }
 
+/** Net worth across every bank, in each currency the banks use. */
 @Composable
-private fun TotalCard(data: List<BankData>) {
+private fun NetWorth(data: List<BankData>, banks: Int) {
     val totals = netWorth(data.flatMap { it.accounts })
-    if (totals.isEmpty()) return
-    SectionCard("Total") {
-        totals.forEach { (currency, total) -> Text(money(total, currency), style = MaterialTheme.typography.headlineMedium) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        Text("Net worth", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (totals.isEmpty()) Text("—", style = MaterialTheme.typography.displaySmall)
+        totals.forEach { (currency, total) -> Text(signed(total, currency), style = MaterialTheme.typography.displaySmall) }
+        Small(if (banks == 1) "1 bank" else "$banks banks")
     }
 }
 
-private fun arrow(open: Boolean) = if (open) "▴" else "▾"
+/** A minus sign, not a hyphen, for money owed. */
+private fun signed(amount: Double, currency: String) = if (amount < 0) "−" + money(-amount, currency) else money(amount, currency)
 
-/** One line until it's tapped. Anything that needs the user shows either way. */
+/** One bank with its net total, until it's tapped. Then each account, with its own net total. Anything that needs the user shows either way. */
 @Composable
-private fun BankCard(bank: ShownBank, data: BankData?, busy: Boolean, onSignIn: () -> Unit, onRemove: () -> Unit) {
+private fun BankCard(bank: ShownBank, data: BankData?, busy: Boolean, onSignIn: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val total = data?.let { netWorth(it.accounts) }.orEmpty().map { (currency, amount) -> money(amount, currency) }.joinToString(" + ")
-            val count = data?.accounts?.size?.let { if (it == 1) "1 account" else "$it accounts" }.orEmpty()
-            Column(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide accounts" else "Show accounts") { open = !open }) {
-                AmountRow("${bank.name} ${arrow(open)}", total, count)
+    val colors = CardDefaults.cardColors(
+        containerColor = if (open) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow
+    )
+    Card(Modifier.fillMaxWidth(), colors = colors) {
+        val total = data?.let { netWorth(it.accounts) }.orEmpty().map { (currency, amount) -> signed(amount, currency) }.joinToString(" + ")
+        val count = data?.accounts?.size?.let { if (it == 1) "1 account" else "$it accounts" }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClickLabel = if (open) "Hide accounts" else "Show accounts") { open = !open }
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Badge(bank.name)
+            Column(Modifier.weight(1f)) {
+                Text(bank.name, style = MaterialTheme.typography.titleMedium)
+                Small(count ?: "Not loaded yet. Pull down to refresh.")
             }
-            if (data == null) Small("Not loaded yet. Pull down to refresh.")
-            else {
+            Text(total, style = MaterialTheme.typography.titleMedium)
+            Icon(
+                painterResource(if (open) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (data != null && (data.needsSignIn || data.problems.isNotEmpty())) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (data.needsSignIn) Button(enabled = !busy, onClick = onSignIn) { Text("Sign in again") }
                 data.problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-            if (open) {
-                data?.accounts.orEmpty().forEach { account ->
-                    AmountRow(
-                        account.name + if (account.mask.isEmpty()) "" else " ••${account.mask}",
-                        account.balance?.let { money(it, account.currency) } ?: "No balance",
-                        if (account.isDebt) "Owed" else ""
-                    )
+        }
+        if (open && data != null) {
+            data.accounts.forEach { account ->
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                AccountRow(account)
+            }
+            val holdings = data.holdings
+            if (holdings.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Holdings", style = MaterialTheme.typography.labelLarge)
+                    holdings.forEach { HoldingRow(it) }
                 }
-                val holdings = data?.holdings.orEmpty()
-                if (holdings.isNotEmpty()) Text("Holdings", style = MaterialTheme.typography.labelLarge)
-                holdings.forEach { HoldingRow(it) }
-                TextButton(enabled = !busy, onClick = onRemove) { Text("Remove bank") }
             }
         }
+    }
+}
+
+/** The bank's first letter in a circle, so banks are easy to tell apart. */
+@Composable
+private fun Badge(name: String) = Surface(Modifier.size(40.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+    Box(contentAlignment = Alignment.Center) {
+        Text(name.trim().take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+    }
+}
+
+/** One account in an opened bank: its name and kind, and its net total. Owed amounts are minus, in gray. */
+@Composable
+private fun AccountRow(account: Account) {
+    Row(Modifier.fillMaxWidth().padding(start = 68.dp, end = 16.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(account.name + if (account.mask.isEmpty()) "" else " ••${account.mask}")
+            Small(account.kind + if (account.isDebt) " · owed" else "")
+        }
+        val net = account.net
+        Text(
+            net?.let { signed(it, account.currency) } ?: "No balance",
+            color = if (account.isDebt) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
+        )
     }
 }
 
