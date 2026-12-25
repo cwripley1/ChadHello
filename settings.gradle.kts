@@ -18,6 +18,9 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Google's copy of Maven Central. Maven Central often answers 429 (too many requests) to GitHub's
+        // machines for Robolectric's large Android jars, which failed checks and a release.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") { name = "MavenCentralGoogleMirror" }
         mavenCentral()
     }
 }

@@ -75,6 +75,8 @@ android {
     // Screen tests run on the computer with Robolectric, so they need the app's resources.
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // Robolectric downloads Android itself while tests run. Use the same mirror as settings.gradle.kts.
+        unitTests.all { it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/") }
     }
 }
 
