@@ -51,6 +51,7 @@ import io.github.cwripley1.chadhello.shared.KeyService
 import io.github.cwripley1.chadhello.shared.OldPhoneKeys
 import io.github.cwripley1.chadhello.shared.ServiceException
 import io.github.cwripley1.chadhello.signin.AccountStore
+import io.github.cwripley1.chadhello.signin.LocalServerAddress
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -92,7 +93,8 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val oldKeys = remember { OldPhoneKeys(context) }
-    val server = remember { ServerBotany(AccountStore(context)::sessionToken) }
+    val address = LocalServerAddress.current
+    val server = remember { ServerBotany(AccountStore(context)::sessionToken, address) }
     // Keys an older version of the app saved on this phone, which only wait to move to the server.
     var phoneKeys by remember { mutableStateOf<Map<KeyService, String>?>(null) }
     // Null until the server has said which keys it has, and whenever it can't be used.

@@ -120,7 +120,9 @@ Screen tests open the app's real screens on the computer, tap through them and c
 - **Open the app with `openApp()`** from `shared/ScreenTests.kt`. It starts at the sign-in screen, like a fresh install.
 - **Google is always fake.** `openApp` swaps in `FakeGoogleAccount` through `LocalGoogleAccounts` in `AppStart.kt`, so tapping **Sign in with Google** signs in as "Test User" with no server session. `signedInBefore()` starts the app already signed in, or with an expired session.
 - **Android's Keystore is fake too.** `FakeAndroidKeyStore` keeps made-up keys in memory, so anything that encrypts with `PhoneCipher` works.
-- **Never use a real account, key, bank or network** in a screen test. Anything that would reach a server needs a fake first.
+- **ChadHello's server is fake too.** Pass a `FakeChadHelloServer` to `openApp(server = ...)`, and start with `signedInWithSession()` for a made-up session that only it accepts. `FakeServerReplies` sets it up with both Botany keys and a fake bank, with nothing, or as broken. Each route answers with a set reply, and `unanswered` lists any request it didn't expect. The screens find the server through `LocalServerAddress`, which the app leaves as the real one. Without a fake server, `openApp` points the app at an address that refuses every connection.
+- **Never use a real account, key, bank or network** in a screen test.
+- Every tab stays loaded beside the one in view, so use `waitForShown()` for text that more than one tab shows. Finance stays unlocked between tests unless a test calls `relockFinance()`.
 - **Wait for background work** with `waitForText()` after signing in, signing out or opening Finance, because saving and loading run off the main thread.
 - Tabs share names with the top bar's title, so `AppScreenTest` finds a tab by its role.
 - `src/test/resources/robolectric.properties` sets a phone-sized screen and the Android version the tests run on. Raise it once Robolectric supports the app's `targetSdk`.

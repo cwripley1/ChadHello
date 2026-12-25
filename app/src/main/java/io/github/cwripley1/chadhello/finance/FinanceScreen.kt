@@ -53,6 +53,7 @@ import com.plaid.link.result.LinkExit
 import com.plaid.link.result.LinkSuccess
 import io.github.cwripley1.chadhello.shared.ServiceException
 import io.github.cwripley1.chadhello.signin.AccountStore
+import io.github.cwripley1.chadhello.signin.LocalServerAddress
 import java.text.NumberFormat
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -89,9 +90,10 @@ fun FinanceScreen(needsServer: String?, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val store = remember { FinanceStore(context) }
     val account = remember { AccountStore(context) }
-    val server = remember { ServerFinanceRepository(context.packageName, account::sessionToken, store::update) }
+    val address = LocalServerAddress.current
+    val server = remember { ServerFinanceRepository(context.packageName, account::sessionToken, store::update, address = address) }
     val realServer = remember {
-        ServerFinanceRepository(context.packageName, account::sessionToken, store::update, environment = PlaidEnvironment.PRODUCTION)
+        ServerFinanceRepository(context.packageName, account::sessionToken, store::update, address = address, environment = PlaidEnvironment.PRODUCTION)
     }
     val hasSession = needsServer == null
     var state by remember { mutableStateOf<FinanceState?>(null) }

@@ -1,6 +1,5 @@
 package io.github.cwripley1.chadhello.shared
 
-import android.security.keystore.KeyGenParameterSpec
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
@@ -68,7 +67,9 @@ object FakeAndroidKeyStore {
         private var alias: String? = null
         override fun engineInit(random: SecureRandom?) = Unit
         override fun engineInit(params: AlgorithmParameterSpec?, random: SecureRandom?) {
-            alias = (params as? KeyGenParameterSpec)?.keystoreAlias
+            // By name, not a cast: Robolectric loads Android's classes again for each kind of test, and the
+            // first test that installs this provider keeps it for the rest.
+            alias = params?.let { runCatching { it.javaClass.getMethod("getKeystoreAlias").invoke(it) as String }.getOrNull() }
         }
         override fun engineInit(keysize: Int, random: SecureRandom?) = Unit
         override fun engineGenerateKey(): SecretKey =
