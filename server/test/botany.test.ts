@@ -1,4 +1,3 @@
-import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CLAUDE_MODEL, loadBotanyKey, MAX_UPLOAD_BYTES } from "../src/botany";
 import type { ServerEnv } from "../src/env";
@@ -94,9 +93,7 @@ async function upload(path: string, token: string | null, fields: [string, strin
   const headers: Record<string, string> = { "Content-Type": encoded.headers.get("Content-Type")!, "Content-Length": String(body.byteLength) };
   if (token) headers.Authorization = `Bearer ${token}`;
   const request = new Request(`https://server.test${path}`, { method: "POST", headers, body });
-  const ctx = createExecutionContext();
-  const response = server.fetch(request as Parameters<typeof server.fetch>[0], { ...env, ...changes }, ctx);
-  await waitOnExecutionContext(ctx);
+  const response = server.fetch(request as Parameters<typeof server.fetch>[0], { ...env, ...changes });
   return send(response);
 }
 
@@ -431,7 +428,6 @@ test("refuses uploads that are too big, or that don't say their size, before rea
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "multipart/form-data; boundary=x" },
     body: new ReadableStream({ start: (controller) => (controller.enqueue(new TextEncoder().encode("--x--\r\n")), controller.close()) }),
   });
-  const ctx = createExecutionContext();
-  await expectReply(await send(server.fetch(stream as Parameters<typeof server.fetch>[0], env, ctx)), 411, { error: "length_required" });
+  await expectReply(await send(server.fetch(stream as Parameters<typeof server.fetch>[0], env)), 411, { error: "length_required" });
   expect(calls).toHaveLength(0);
 });
