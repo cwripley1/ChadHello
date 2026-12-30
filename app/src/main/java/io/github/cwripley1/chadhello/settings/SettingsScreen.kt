@@ -1,6 +1,5 @@
 package io.github.cwripley1.chadhello.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -34,8 +33,8 @@ import io.github.cwripley1.chadhello.update.ShareAppButton
 import io.github.cwripley1.chadhello.update.UpdateCard
 
 /**
- * Everything that isn't a tab's main job: the account, every connection, Finance's options and the app itself.
- * The tabs fill in their connections and options through [LocalAppHub].
+ * Everything that isn't a tab's main job: the account, Botany's connections and the app itself.
+ * Botany fills in its connections through [LocalAppHub].
  * [update] is a newer release, or null when there isn't one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,7 +80,7 @@ fun SettingsScreen(
                 if (name == null || expired) {
                     ListItem(
                         headlineContent = { Text(if (name == null) "Not signed in" else "Sign in again") },
-                        supportingContent = { Text("Botany and Finance need it, because they keep your keys on ChadHello's server.") },
+                        supportingContent = { Text("Botany needs it, because it keeps your keys on ChadHello's server.") },
                         colors = rowColors()
                     )
                     SignInButton(onSignedIn, Modifier.fillMaxWidth().padding(bottom = 12.dp))
@@ -90,18 +89,7 @@ fun SettingsScreen(
             val hub = LocalAppHub.current
             Heading("Connections")
             Group {
-                hub.parts[SettingsPart.BANK_CONNECTIONS]?.invoke()
-                hub.parts[SettingsPart.PLANT_CONNECTIONS]?.invoke()
-                ListItem(
-                    headlineContent = { Text("Add a connection") },
-                    leadingContent = { Icon(painterResource(R.drawable.ic_add), contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                    colors = rowColors(),
-                    modifier = Modifier.clickable { hub.adding = true }
-                )
-            }
-            hub.parts[SettingsPart.FINANCE]?.let { finance ->
-                Heading("Finance")
-                Group { finance() }
+                hub.connections?.invoke()
             }
             Heading("App")
             UpdateCard(update)

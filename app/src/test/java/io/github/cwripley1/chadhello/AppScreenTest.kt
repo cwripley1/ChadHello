@@ -18,7 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Screen tests: the three tabs, opened with the fake signed-in account. */
+/** Screen tests: the two tabs, opened with the fake signed-in account. */
 @RunWith(AndroidJUnit4::class)
 class AppScreenTest {
     @get:Rule
@@ -45,10 +45,6 @@ class AppScreenTest {
         tab("Botany").performClick()
         tab("Botany").assertIsSelected()
         compose.waitForText("Find out what a plant is", substring = true).assertIsDisplayed()
-
-        tab("Finance").performClick()
-        tab("Finance").assertIsSelected()
-        compose.waitForText("All your accounts in one place. The app can't move money.").assertIsDisplayed()
 
         tab("Homes").performClick()
         compose.onNodeWithText("Hello Test User!").assertIsDisplayed()

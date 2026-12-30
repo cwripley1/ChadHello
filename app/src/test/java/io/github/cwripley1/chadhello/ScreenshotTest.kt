@@ -6,18 +6,15 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
-import com.github.takahirom.roborazzi.captureScreenRoboImage
-import io.github.cwripley1.chadhello.finance.FinanceLock
-import io.github.cwripley1.chadhello.finance.relockFinance
 import io.github.cwripley1.chadhello.shared.FakeChadHelloServer
 import io.github.cwripley1.chadhello.shared.FakeServerReplies
 import io.github.cwripley1.chadhello.homes.sampleAddress
@@ -86,11 +83,10 @@ class ScreenshotTest {
 
     @After
     fun close() {
-        relockFinance()
         server.close()
     }
 
-    /** Signed in with a fake session, and a fake server that has both Botany keys and one fake bank. */
+    /** Signed in with a fake session, and a fake server that has both Botany keys. */
     private fun openSetUp(dark: Boolean) {
         theme(dark)
         FakeServerReplies.everythingSetUp(server)
@@ -103,58 +99,6 @@ class ScreenshotTest {
         tab("Botany").performClick()
         compose.waitForText("Choose photos")
         capture("botany", dark)
-    }
-
-    private fun finance(dark: Boolean) {
-        FinanceLock.unlock()
-        openSetUp(dark)
-        tab("Finance").performClick()
-        compose.waitForText("2 accounts")
-        capture("finance", dark)
-    }
-
-    private fun financeOpen(dark: Boolean) {
-        theme(dark)
-        FakeServerReplies.bankWithCard(server)
-        FinanceLock.unlock()
-        signedInWithSession("Test User")
-        compose.openApp(server = server)
-        tab("Finance").performClick()
-        compose.waitForText("3 accounts")
-        compose.onNodeWithText(FakeServerReplies.BANK_NAME).performClick()
-        compose.waitForText("Checking ••0000")
-        capture("finance_open", dark)
-    }
-
-    private fun account(dark: Boolean, name: String, shows: String, picture: String) {
-        theme(dark)
-        FakeServerReplies.bankWithInvestments(server)
-        FinanceLock.unlock()
-        signedInWithSession("Test User")
-        compose.openApp(server = server)
-        tab("Finance").performClick()
-        compose.waitForText("3 accounts")
-        compose.onNodeWithText(FakeServerReplies.BANK_NAME).performClick()
-        compose.waitForText(name).performClick()
-        compose.waitForText(shows)
-        capture(picture, dark)
-    }
-
-    private fun financeEmpty(dark: Boolean) {
-        theme(dark)
-        FakeServerReplies.nothingSetUp(server)
-        signedInWithSession("Test User")
-        compose.openApp(server = server)
-        tab("Finance").performClick()
-        compose.waitForText("Add a bank")
-        capture("finance_empty", dark)
-    }
-
-    private fun financeLocked(dark: Boolean) {
-        openSetUp(dark)
-        tab("Finance").performClick()
-        compose.waitForText("Your accounts are locked.")
-        capture("finance_locked", dark)
     }
 
     private fun botanyNoKeys(dark: Boolean) {
@@ -222,38 +166,10 @@ class ScreenshotTest {
     }
 
     private fun settingsConnections(dark: Boolean) {
-        FinanceLock.unlock()
         openSetUp(dark)
-        compose.waitForText(FakeServerReplies.BANK_NAME, substring = true)
         compose.onNodeWithContentDescription("Settings").performClick()
-        compose.waitForText("Fake test bank")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Key saved on your server").fetchSemanticsNodes().size == 2 }
         capture("settings_connections", dark)
-    }
-
-    @OptIn(ExperimentalRoborazziApi::class)
-    private fun addSheet(dark: Boolean) {
-        theme(dark)
-        FakeServerReplies.nothingSetUp(server)
-        signedInWithSession("Test User")
-        compose.openApp(server = server)
-        tab("Finance").performClick()
-        compose.waitForText("Add a bank").performClick()
-        compose.waitForText("Bank or card")
-        compose.waitForIdle()
-        // The sheet is a window of its own, so this takes the whole screen.
-        captureScreenRoboImage("src/test/screenshots/add_sheet_${if (dark) "dark" else "light"}.png", options)
-    }
-
-    private fun plaidSetup(dark: Boolean) {
-        theme(dark)
-        FakeServerReplies.nothingSetUp(server)
-        signedInWithSession("Test User")
-        compose.openApp(server = server)
-        tab("Finance").performClick()
-        compose.waitForText("Add a bank").performClick()
-        compose.waitForText("Bank or card").performClick()
-        compose.waitForText("Step 1 of 5")
-        capture("plaid_setup", dark)
     }
 
     private fun homesTyping(dark: Boolean) {
@@ -282,18 +198,6 @@ class ScreenshotTest {
     @Test fun homesSignedInDark() = homesSignedIn(dark = true)
     @Test fun botanyLight() = botany(dark = false)
     @Test fun botanyDark() = botany(dark = true)
-    @Test fun financeLight() = finance(dark = false)
-    @Test fun financeDark() = finance(dark = true)
-    @Test fun financeOpenLight() = financeOpen(dark = false)
-    @Test fun financeOpenDark() = financeOpen(dark = true)
-    @Test fun accountHoldingsLight() = account(dark = false, "IRA ••4444", "VTI", "account_holdings")
-    @Test fun accountHoldingsDark() = account(dark = true, "IRA ••4444", "VTI", "account_holdings")
-    @Test fun accountActivityLight() = account(dark = false, "Checking ••0000", "Coffee", "account_activity")
-    @Test fun accountActivityDark() = account(dark = true, "Checking ••0000", "Coffee", "account_activity")
-    @Test fun financeEmptyLight() = financeEmpty(dark = false)
-    @Test fun financeEmptyDark() = financeEmpty(dark = true)
-    @Test fun financeLockedLight() = financeLocked(dark = false)
-    @Test fun financeLockedDark() = financeLocked(dark = true)
     @Test fun botanyNoKeysLight() = botanyNoKeys(dark = false)
     @Test fun botanyNoKeysDark() = botanyNoKeys(dark = true)
     @Test fun botanyAddingKeysLight() = botanyAddingKeys(dark = false)
@@ -306,10 +210,6 @@ class ScreenshotTest {
     @Test fun botanySignedOutDark() = botanySignedOut(dark = true)
     @Test fun settingsConnectionsLight() = settingsConnections(dark = false)
     @Test fun settingsConnectionsDark() = settingsConnections(dark = true)
-    @Test fun addSheetLight() = addSheet(dark = false)
-    @Test fun addSheetDark() = addSheet(dark = true)
-    @Test fun plaidSetupLight() = plaidSetup(dark = false)
-    @Test fun plaidSetupDark() = plaidSetup(dark = true)
     @Test fun homesTypingLight() = homesTyping(dark = false)
     @Test fun homesTypingDark() = homesTyping(dark = true)
     @Test fun homesResultLight() = homesResult(dark = false)

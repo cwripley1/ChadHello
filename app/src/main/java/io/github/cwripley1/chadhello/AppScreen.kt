@@ -31,10 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import io.github.cwripley1.chadhello.botany.BotanyScreen
-import io.github.cwripley1.chadhello.finance.FinanceScreen
 import io.github.cwripley1.chadhello.homes.NearestHomeScreen
-import io.github.cwripley1.chadhello.settings.AddKind
-import io.github.cwripley1.chadhello.settings.AddSheet
 import io.github.cwripley1.chadhello.settings.AppHub
 import io.github.cwripley1.chadhello.settings.LocalAppHub
 import io.github.cwripley1.chadhello.settings.SettingsScreen
@@ -43,12 +40,12 @@ import io.github.cwripley1.chadhello.update.rememberAppUpdate
 import kotlinx.coroutines.launch
 
 private enum class Section(val label: String, @DrawableRes val icon: Int) {
-    HOMES("Homes", R.drawable.ic_home), BOTANY("Botany", R.drawable.ic_plant), FINANCE("Finance", R.drawable.ic_wallet)
+    HOMES("Homes", R.drawable.ic_home), BOTANY("Botany", R.drawable.ic_plant)
 }
 
 /**
  * [name] is null for someone who skipped signing in. [expired] means they need to sign in to the server again.
- * [needsServer] says why Botany and Finance can't use the server, or is null when they can.
+ * [needsServer] says why Botany can't use the server, or is null when it can.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,17 +54,13 @@ fun AppScreen(name: String?, expired: Boolean, needsServer: String?, onSignedIn:
     val scope = rememberCoroutineScope()
     val update = rememberAppUpdate()
     var settings by rememberSaveable { mutableStateOf(false) }
-    val hub = remember { AppHub() }
-    BackHandler(enabled = settings) { settings = false }
-
-    /** Opens the tab that handles [kind] and lets it add one. */
-    fun add(kind: AddKind) {
-        hub.adding = false
-        settings = false
-        val section = if (kind == AddKind.PLANT_KEY) Section.BOTANY else Section.FINANCE
-        scope.launch { pager.animateScrollToPage(section.ordinal) }
-        hub.adders[kind]?.invoke()
+    val hub = remember {
+        AppHub(openBotany = {
+            settings = false
+            scope.launch { pager.animateScrollToPage(Section.BOTANY.ordinal) }
+        })
     }
+    BackHandler(enabled = settings) { settings = false }
 
     CompositionLocalProvider(LocalAppHub provides hub) { Box(Modifier.fillMaxSize()) {
         // Settings opens on top, so the tabs underneath keep what they loaded. Screen readers skip them meanwhile.
@@ -107,7 +100,6 @@ fun AppScreen(name: String?, expired: Boolean, needsServer: String?, onSignedIn:
                 when (Section.entries[page]) {
                     Section.HOMES -> NearestHomeScreen(name, expired, onSignedIn)
                     Section.BOTANY -> BotanyScreen(needsServer)
-                    Section.FINANCE -> FinanceScreen(needsServer)
                 }
             }
         }
@@ -117,6 +109,5 @@ fun AppScreen(name: String?, expired: Boolean, needsServer: String?, onSignedIn:
                 onSignOut()
             }, onBack = { settings = false })
         }
-        if (hub.adding) AddSheet(hub.bankHint, onPick = ::add, onDismiss = { hub.adding = false })
     } }
 }
