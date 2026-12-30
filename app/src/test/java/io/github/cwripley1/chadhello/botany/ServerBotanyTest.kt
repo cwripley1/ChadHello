@@ -1,6 +1,6 @@
 package io.github.cwripley1.chadhello.botany
 
-import io.github.cwripley1.chadhello.finance.SIGN_IN_AGAIN
+import io.github.cwripley1.chadhello.signin.SIGN_IN_AGAIN
 import io.github.cwripley1.chadhello.shared.FakeServer
 import io.github.cwripley1.chadhello.shared.KeyService
 import io.github.cwripley1.chadhello.shared.ServiceException

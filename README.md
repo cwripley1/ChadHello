@@ -26,12 +26,6 @@ Each needs your own key: a free [Pl@ntNet key](https://my.plantnet.org/settings/
 
 The image-based plant species identification service used, is based on the Pl@ntNet recognition API, regularly updated and accessible through the site https://my.plantnet.org/
 
-## Finance
-
-See your bank, card and investment accounts in one place, through [Plaid](https://plaid.com). It can only read accounts, not move money. The app walks you through creating your own free Plaid developer account, trying it with fake banks, and then turning on real ones. Plaid's free Trial covers 10 real banks in total, for people in the US and Canada.
-
-Your Plaid keys and bank tokens are encrypted on your phone and sent only to Plaid. Balances and transactions aren't saved. Finance locks with your phone's fingerprint or PIN. Save a password-protected backup after linking a real bank, because uninstalling the app erases its tokens and linking again uses up another of the 10.
-
 ## What it covers
 
 - Each school shows its math passing rate and its share of students who qualify for free or reduced-price lunch, from Arizona Department of Education data for 2024-25. Students by race come from federal data for the same year.

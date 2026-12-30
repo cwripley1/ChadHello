@@ -1,6 +1,6 @@
 # Developer guide
 
-ChadHello is an Android app that helps with three things: finding nearby homes and their schools, naming plants from photos, and seeing bank accounts in one place. A small server lets bank keys move off the phone. The app uses it for signing in, and for banks that someone signed in chooses to move there.
+ChadHello is an Android app that helps with two things: finding nearby homes and their schools, and naming plants from photos. A small server handles signing in, and keeps the plant services' keys off the phone.
 
 | Folder | What's in it | Read more |
 |---|---|---|
@@ -10,7 +10,7 @@ ChadHello is an Android app that helps with three things: finding nearby homes a
 | `tools/` | Python scripts that build the app's school data | [School data](tools/README.md) |
 | `.github/workflows/` | Tests, app releases and server deployment | [Shipping](#shipping) |
 
-The phone talks straight to map and address services. Pl@ntNet, Claude and Plaid go through the server, which keeps each user's own keys for them and takes up to 5 accounts.
+The phone talks straight to map and address services. Pl@ntNet and Claude go through the server, which keeps each user's own keys for them and takes up to 5 accounts.
 
 ## Run the app
 

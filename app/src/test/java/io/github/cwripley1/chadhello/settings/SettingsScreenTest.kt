@@ -42,7 +42,6 @@ class SettingsScreenTest {
         compose.openApp()
         openAndClose("Homes", "Hello Test User!")
         openAndClose("Botany", "Find out what a plant is", substring = true)
-        openAndClose("Finance", "All your accounts in one place. The app can't move money.")
     }
 
     @Test
