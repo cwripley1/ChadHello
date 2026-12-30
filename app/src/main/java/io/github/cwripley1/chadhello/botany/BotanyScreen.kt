@@ -38,8 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import io.github.cwripley1.chadhello.settings.AddKind
-import io.github.cwripley1.chadhello.settings.AddHandler
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.produceState
@@ -67,8 +65,7 @@ import io.github.cwripley1.chadhello.shared.ApiKeyCard
 import io.github.cwripley1.chadhello.R
 import io.github.cwripley1.chadhello.ui.FoldLink
 import io.github.cwripley1.chadhello.settings.LocalAppHub
-import io.github.cwripley1.chadhello.settings.SettingsContent
-import io.github.cwripley1.chadhello.settings.SettingsPart
+import io.github.cwripley1.chadhello.settings.SettingsConnections
 import io.github.cwripley1.chadhello.settings.rowColors
 import io.github.cwripley1.chadhello.shared.KeyService
 import io.github.cwripley1.chadhello.shared.OldPhoneKeys
@@ -141,7 +138,7 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
     var noCamera by remember { mutableStateOf(false) }
     // What to open once Android has asked for location: "camera" or "picker".
     var afterLocation by rememberSaveable { mutableStateOf<String?>(null) }
-    AddHandler(AddKind.PLANT_KEY) { showKeys = true }
+    val hub = LocalAppHub.current
 
     /** Deletes the phone's old copy of each key the server says it has. The server checked each one with its service. */
     suspend fun dropMovedKeys(onServer: Set<KeyService>) {
@@ -216,8 +213,11 @@ fun BotanyScreen(needsServer: String?, modifier: Modifier = Modifier) {
     }
 
     // What Settings shows under Connections: each plant ID key and whether the server has it.
-    SettingsContent(SettingsPart.PLANT_CONNECTIONS) {
-        PlantConnections(if (needsServer == null) serverKeys else null, busy = moving || progress != null, onRemove = ::removeKey)
+    SettingsConnections {
+        PlantConnections(if (needsServer == null) serverKeys else null, busy = moving || progress != null, onAdd = {
+            showKeys = true
+            hub.openBotany()
+        }, onRemove = ::removeKey)
     }
 
     fun shareReport(report: PlantResult) {
@@ -597,8 +597,7 @@ private fun PlantNetCredit() {
 
 /** Settings' rows for the Pl@ntNet and Claude keys. [onServer] is null until the server says which keys it has. */
 @Composable
-private fun PlantConnections(onServer: Set<KeyService>?, busy: Boolean, onRemove: (KeyService) -> Unit) {
-    val hub = LocalAppHub.current
+private fun PlantConnections(onServer: Set<KeyService>?, busy: Boolean, onAdd: () -> Unit, onRemove: (KeyService) -> Unit) {
     KeyService.entries.forEach { service ->
         val saved = onServer?.contains(service)
         ListItem(
@@ -608,7 +607,7 @@ private fun PlantConnections(onServer: Set<KeyService>?, busy: Boolean, onRemove
             trailingContent = {
                 when (saved) {
                     true -> TextButton(enabled = !busy, onClick = { onRemove(service) }) { Text("Remove") }
-                    false -> TextButton(enabled = !busy, onClick = { hub.adding = true }) { Text("Add") }
+                    false -> TextButton(enabled = !busy, onClick = onAdd) { Text("Add") }
                     null -> Unit
                 }
             },

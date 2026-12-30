@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -40,8 +41,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.cwripley1.chadhello.AppScreen
 import io.github.cwripley1.chadhello.R
+import io.github.cwripley1.chadhello.shared.deleteOldFinanceData
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Signs in and out with Google. Screen tests provide a fake account instead, so they never reach Google. */
 interface GoogleAccounts {
@@ -69,6 +73,8 @@ fun AppStart() {
     var hasSession by remember { mutableStateOf(store.hasSession) }
     var full by remember { mutableStateOf(store.serverFull) }
     var skipped by remember { mutableStateOf(store.skipped) }
+
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { deleteOldFinanceData(context) } }
 
     suspend fun signedIn(account: SignedIn) {
         store.save(account)
@@ -109,7 +115,7 @@ private fun SignInScreen(onSignedIn: suspend (SignedIn) -> Unit, onSkip: () -> U
             SignInButton(onSignedIn)
             TextButton(onClick = onSkip) { Text("Skip for now") }
             Text(
-                "Signing in is optional, but Botany and Finance need it, because they keep your keys on ChadHello's server. " +
+                "Signing in is optional, but Botany needs it, because it keeps your keys on ChadHello's server. " +
                     "The server never saves your name or email.",
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center

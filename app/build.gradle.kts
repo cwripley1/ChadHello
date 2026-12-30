@@ -19,7 +19,7 @@ android {
 
     defaultConfig {
         applicationId = "io.github.cwripley1.chadhello"
-        minSdk = 25 // Plaid needs it.
+        minSdk = 25
         targetSdk = 37
         versionCode = ciVersionCode ?: 1
         versionName = "1.0.${ciVersionCode ?: 0}"
@@ -97,7 +97,6 @@ dependencies {
     implementation(libs.androidx.credentials.play.services) // Lets Android 13 and older sign in.
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.google.id)
-    implementation(libs.plaid.link)
     testImplementation(libs.junit)
     testImplementation(libs.json) // Android only stubs org.json in local tests
     // Screen tests: Compose screens on Robolectric, without a phone (app/README.md).

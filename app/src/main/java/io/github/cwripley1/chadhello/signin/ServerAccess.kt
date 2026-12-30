@@ -9,8 +9,8 @@ val LocalServerAddress = staticCompositionLocalOf { SERVER_URL }
 const val SERVER_ACCOUNTS = 5
 
 /**
- * Why Botany and Finance can't use ChadHello's server right now, in words to show, or null when they can.
- * Both keep the user's keys only there, so they need it. [name] is null for someone who skipped signing in.
+ * Why Botany can't use ChadHello's server right now, in words to show, or null when it can.
+ * It keeps the user's keys only there. [name] is null for someone who skipped signing in.
  */
 fun serverNeed(name: String?, expired: Boolean, hasSession: Boolean, full: Boolean): String? = when {
     hasSession -> null
@@ -19,3 +19,5 @@ fun serverNeed(name: String?, expired: Boolean, hasSession: Boolean, full: Boole
     full -> "ChadHello's server is full. It takes $SERVER_ACCOUNTS accounts, and there's no room for yours yet."
     else -> "ChadHello's server couldn't sign you in. On the Homes tab, sign out, then sign in with Google again."
 }
+
+const val SIGN_IN_AGAIN = "Your server needs you to sign in again. On the Homes tab, sign out if you're signed in, then sign in with Google."

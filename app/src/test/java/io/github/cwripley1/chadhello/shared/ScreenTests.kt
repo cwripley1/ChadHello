@@ -134,7 +134,7 @@ private fun App(google: GoogleAccounts, addresses: suspend (Context, String) -> 
 
 /**
  * Saves a sign-in from an earlier launch, so [openApp] starts signed in as [name], with a made-up server session
- * that only a [FakeChadHelloServer] accepts. Botany and Finance then use the fake server.
+ * that only a [FakeChadHelloServer] accepts. Botany then uses the fake server.
  */
 fun signedInWithSession(name: String = "Test User") = runBlocking {
     FakeAndroidKeyStore.install()
@@ -156,7 +156,7 @@ fun signedInBefore(name: String = "Test User", sessionExpiresAt: Long? = null) {
 
 /**
  * Waits until [text] is on screen, then returns it. Use it after anything that loads or saves in the background,
- * such as signing in or opening Finance, because the test doesn't wait for that work by itself.
+ * such as signing in or opening Botany, because the test doesn't wait for that work by itself.
  */
 fun ComposeContentTestRule.waitForText(text: String, substring: Boolean = false): SemanticsNodeInteraction {
     waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text, substring).fetchSemanticsNodes().isNotEmpty() }

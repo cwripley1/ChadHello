@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer. Everything is copied except the user's API keys, Plaid tokens and sign-in. -->
+<!-- Android 12 and newer. Everything is copied except the user's API keys and sign-in, and
+     finance.xml from older versions, which the app deletes at launch. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="claude_key.xml" />

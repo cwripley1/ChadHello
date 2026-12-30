@@ -1,6 +1,6 @@
 # Developer guide
 
-ChadHello is an Android app that helps with three things: finding nearby homes and their schools, naming plants from photos, and seeing bank accounts in one place. A small server lets bank keys move off the phone. The app uses it for signing in, and for banks that someone signed in chooses to move there.
+ChadHello is an Android app that helps with two things: finding nearby homes and their schools, and naming plants from photos. A small server handles signing in, and keeps the plant services' keys off the phone.
 
 | Folder | What's in it | Read more |
 |---|---|---|

@@ -8,7 +8,7 @@ import java.util.Collections
 /**
  * Stands in for ChadHello's server on this computer, for screen tests. Each route answers with a set reply,
  * such as `server["GET /botany/keys"] = 200 to """{"plantnet":true}"""`. Anything else gets 404 and is listed
- * in [unanswered], so a test can say which request it didn't expect. Never holds real keys or bank data.
+ * in [unanswered], so a test can say which request it didn't expect. Never holds real keys.
  */
 class FakeChadHelloServer : AutoCloseable {
     private val routes = Collections.synchronizedMap(mutableMapOf<String, Pair<Int, String>>())

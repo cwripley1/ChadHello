@@ -66,7 +66,7 @@ class SignInServerTest {
     }
 
     @Test
-    fun saysWhyBotanyAndFinanceCantUseTheServer() {
+    fun saysWhyBotanyCantUseTheServer() {
         assertNull(serverNeed("Sam", expired = false, hasSession = true, full = false))
         assertTrue(serverNeed(null, expired = false, hasSession = false, full = false)!!.startsWith("Sign in with Google"))
         assertTrue(serverNeed("Sam", expired = true, hasSession = false, full = false)!!.contains("ran out"))
