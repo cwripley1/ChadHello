@@ -251,3 +251,9 @@ test("there's nothing under /plaid/ any more, even for someone signed in", async
     expect(await response.json()).toEqual({ error: "not_found" });
   }
 });
+
+test("the database has no finance tables, and keeps the rest", async () => {
+  const { results } = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>();
+  const tables = results.map((table) => table.name).filter((name) => !/^(sqlite_|_cf_|d1_)/.test(name));
+  expect(tables.sort()).toEqual(["botany_keys", "nonces", "sessions", "users"]);
+});
