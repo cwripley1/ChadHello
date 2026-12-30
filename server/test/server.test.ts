@@ -233,3 +233,21 @@ test("anything else is not found", async () => {
   expect((await call("GET", "/")).status).toBe(404);
   expect((await call("GET", "/auth/google")).status).toBe(404);
 });
+
+test("there's nothing under /plaid/ any more, even for someone signed in", async () => {
+  const { token } = await session();
+  for (const [method, path] of [
+    ["GET", "/plaid/keys"],
+    ["PUT", "/plaid/keys"],
+    ["POST", "/plaid/link-token"],
+    ["GET", "/plaid/banks"],
+    ["POST", "/plaid/banks"],
+    ["POST", "/plaid/banks/import"],
+    ["GET", "/plaid/real-links"],
+    ["DELETE", "/plaid/banks/11111111-2222-4333-8444-555555555555"],
+  ] as const) {
+    const response = await call(method, path, { token, body: method === "GET" ? undefined : {} });
+    expect(response.status, `${method} ${path}`).toBe(404);
+    expect(await response.json()).toEqual({ error: "not_found" });
+  }
+});

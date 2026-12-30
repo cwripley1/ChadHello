@@ -3,20 +3,14 @@ import { botanyRoute } from "./botany-routes";
 import type { ServerEnv } from "./env";
 import { verifyGoogleToken } from "./google";
 import { MAX_BODY, readBody, Refusal, refuse, reply } from "./http";
-import { PlaidError } from "./plaid";
-import { plaidRoute } from "./plaid-routes";
 import { admitUser, createNonce, createSession, deleteUser, endSession, sessionUser, useNonce } from "./sessions";
 
 export default {
-  async fetch(request, env, ctx): Promise<Response> {
+  async fetch(request, env): Promise<Response> {
     try {
-      return await route(request, env, ctx);
+      return await route(request, env);
     } catch (e) {
       if (e instanceof Refusal) return refuse(e.status, e.error);
-      if (e instanceof PlaidError) {
-        console.warn("Plaid refused:", e.code);
-        return reply({ error: "plaid_error", code: e.code }, 502);
-      }
       if (e instanceof BotanyServiceError) {
         console.warn("Botany service refused:", e.service, e.status);
         return reply({ error: "service_error", service: e.service, status: e.status }, 502);
@@ -28,12 +22,8 @@ export default {
   },
 } satisfies ExportedHandler<ServerEnv>;
 
-async function route(request: Request, env: ServerEnv, ctx: ExecutionContext): Promise<Response> {
+async function route(request: Request, env: ServerEnv): Promise<Response> {
   const path = new URL(request.url).pathname;
-  if (path.startsWith("/plaid/")) {
-    const sub = await signedInUser(request, env);
-    return sub ? plaidRoute(request, env, ctx, sub) : refuse(401, "signed_out");
-  }
   if (path.startsWith("/botany/")) {
     const sub = await signedInUser(request, env);
     return sub ? botanyRoute(request, env, sub) : refuse(401, "signed_out");

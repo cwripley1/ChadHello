@@ -5,12 +5,12 @@ ChadHello is an Android app that helps with three things: finding nearby homes a
 | Folder | What's in it | Read more |
 |---|---|---|
 | `app/` | The Android app, in Kotlin and Jetpack Compose | [App](app/README.md) |
-| `server/` | The sign-in, Plaid and Botany server, in TypeScript on Cloudflare Workers | [Server](server/README.md) |
+| `server/` | The sign-in and Botany server, in TypeScript on Cloudflare Workers | [Server](server/README.md) |
 | `server/migrations/` | The server's database tables | [Database](server/migrations/README.md) |
 | `tools/` | Python scripts that build the app's school data | [School data](tools/README.md) |
 | `.github/workflows/` | Tests, app releases and server deployment | [Shipping](#shipping) |
 
-The phone talks straight to map and address services. Pl@ntNet, Claude and Plaid go through the server, which keeps each user's own keys for them and takes up to 5 accounts.
+The phone talks straight to map and address services. Pl@ntNet and Claude go through the server, which keeps each user's own keys for them and takes up to 5 accounts.
 
 ## Run the app
 
